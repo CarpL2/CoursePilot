@@ -403,6 +403,11 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
         }
         sql.append(" ORDER BY raw_bm25 ASC LIMIT ?");
 
+        // 为避免长查询因单个泛用二元词（如“如何”“系统”）产生噪音误命中，引入词法覆盖率门控
+        int totalTerms = ftsQuery.terms().size();
+        int minMatchedTerms = totalTerms <= 2 ? 1 : Math.max(2, (int) Math.ceil(totalTerms * 0.25));
+        int fetchLimit = Math.max(topK * 3, 15);
+
         List<SearchHit> hits = new ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
             int idx = 1;
@@ -410,27 +415,30 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
             if (filterByBvid) {
                 ps.setString(idx++, bvid);
             }
-            ps.setInt(idx, topK);
+            ps.setInt(idx, fetchLimit);
 
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    String childText = rs.getString("child_text");
+                    String childRawText = rs.getString("child_raw_text");
+                    String combinedLower = (childText + " " + childRawText).toLowerCase(Locale.ROOT);
+                    List<String> matched = new ArrayList<>();
+                    for (String term : ftsQuery.terms()) {
+                        if (combinedLower.contains(term.toLowerCase(Locale.ROOT))) {
+                            matched.add(term);
+                        }
+                    }
+                    if (matched.size() < minMatchedTerms) {
+                        continue;
+                    }
+
                     long chunkId = rs.getLong("chunk_id");
                     String hitBvid = rs.getString("bvid");
                     int partIndex = rs.getInt("part_index");
                     double startSec = rs.getDouble("start_sec");
                     double endSec = rs.getDouble("end_sec");
-                    String childText = rs.getString("child_text");
-                    String childRawText = rs.getString("child_raw_text");
                     String parentText = rs.getString("parent_text");
                     double score = Math.round((-rs.getDouble("raw_bm25")) * 10000.0) / 10000.0;
-
-                    String childLower = childText.toLowerCase(Locale.ROOT);
-                    List<String> matched = new ArrayList<>();
-                    for (String term : ftsQuery.terms()) {
-                        if (childLower.contains(term.toLowerCase(Locale.ROOT))) {
-                            matched.add(term);
-                        }
-                    }
 
                     hits.add(new SearchHit(
                             chunkId,
@@ -447,6 +455,9 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
                             SearchHit.buildBilibiliJumpUrl(hitBvid, partIndex, startSec),
                             List.copyOf(matched)
                     ));
+                    if (hits.size() >= topK) {
+                        break;
+                    }
                 }
             }
         } catch (SQLException e) {

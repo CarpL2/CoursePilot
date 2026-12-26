@@ -1,0 +1,152 @@
+[
+  {
+    "id": "A01",
+    "category": "terminology_drift",
+    "bvid": "BV1vcSczNEGb",
+    "query": "Vibe",
+    "expectedPart": 1,
+    "expectedStartSec": 0.0,
+    "expectedEndSec": 140.0,
+    "expectRefusal": false
+  },
+  {
+    "id": "A02",
+    "category": "terminology_drift",
+    "bvid": "BV1vcSczNEGb",
+    "query": "Vibe Coding",
+    "expectedPart": 1,
+    "expectedStartSec": 80.0,
+    "expectedEndSec": 265.0,
+    "expectRefusal": false
+  },
+  {
+    "id": "A03",
+    "category": "terminology_drift",
+    "bvid": "BV1vcSczNEGb",
+    "query": "Claude Code",
+    "expectedPart": 1,
+    "expectedStartSec": 200.0,
+    "expectedEndSec": 280.0,
+    "expectRefusal": false
+  },
+  {
+    "id": "A04",
+    "category": "terminology_drift",
+    "bvid": "BV1vcSczNEGb",
+    "query": "码士教育 公开课",
+    "expectedPart": 1,
+    "expectedStartSec": 0.0,
+    "expectedEndSec": 50.0,
+    "expectRefusal": false
+  },
+  {
+    "id": "A05",
+    "category": "terminology_drift",
+    "bvid": "BV1vcSczNEGb",
+    "query": "Vibe Coding 规范驱动编程",
+    "expectedPart": 1,
+    "expectedStartSec": 0.0,
+    "expectedEndSec": 140.0,
+    "expectRefusal": false
+  },
+  {
+    "id": "B01",
+    "category": "syllabus_alignment",
+    "bvid": "BV1vcSczNEGb",
+    "query": "SDD 规范驱动编程定义",
+    "expectedPart": 1,
+    "expectedStartSec": 0.0,
+    "expectedEndSec": 140.0,
+    "expectRefusal": false
+  },
+  {
+    "id": "B02",
+    "category": "syllabus_alignment",
+    "bvid": "BV1vcSczNEGb",
+    "query": "智能体 记忆功能",
+    "expectedPart": 1,
+    "expectedStartSec": 210.0,
+    "expectedEndSec": 290.0,
+    "expectRefusal": false
+  },
+  {
+    "id": "B03",
+    "category": "syllabus_alignment",
+    "bvid": "BV1vcSczNEGb",
+    "query": "codex",
+    "expectedPart": 1,
+    "expectedStartSec": 210.0,
+    "expectedEndSec": 290.0,
+    "expectRefusal": false
+  },
+  {
+    "id": "B04",
+    "category": "syllabus_alignment",
+    "bvid": "BV1vcSczNEGb",
+    "query": "Raft 共识算法领导者选举",
+    "expectedPart": 1,
+    "expectedStartSec": -1.0,
+    "expectedEndSec": -1.0,
+    "expectRefusal": true
+  },
+  {
+    "id": "B05",
+    "category": "syllabus_alignment",
+    "bvid": "BV1vcSczNEGb",
+    "query": "B+树聚簇索引页分裂",
+    "expectedPart": 1,
+    "expectedStartSec": -1.0,
+    "expectedEndSec": -1.0,
+    "expectRefusal": true
+  },
+  {
+    "id": "C01",
+    "category": "boundary_refusal",
+    "bvid": "BV1vcSczNEGb",
+    "query": "量子纠缠贝尔不等式",
+    "expectedPart": 1,
+    "expectedStartSec": -1.0,
+    "expectedEndSec": -1.0,
+    "expectRefusal": true
+  },
+  {
+    "id": "C02",
+    "category": "boundary_refusal",
+    "bvid": "BV1vcSczNEGb",
+    "query": "TCP三次握手拥塞控制",
+    "expectedPart": 1,
+    "expectedStartSec": -1.0,
+    "expectedEndSec": -1.0,
+    "expectRefusal": true
+  },
+  {
+    "id": "C03",
+    "category": "boundary_refusal",
+    "bvid": "BV1vcSczNEGb",
+    "query": "黑洞霍金辐射熵增",
+    "expectedPart": 1,
+    "expectedStartSec": -1.0,
+    "expectedEndSec": -1.0,
+    "expectRefusal": true
+  },
+  {
+    "id": "C04",
+    "category": "boundary_refusal",
+    "bvid": "BV1vcSczNEGb",
+    "query": "操作系统银行家算法死锁避免",
+    "expectedPart": 1,
+    "expectedStartSec": -1.0,
+    "expectedEndSec": -1.0,
+    "expectRefusal": true
+  },
+  {
+    "id": "C05",
+    "category": "boundary_refusal",
+    "bvid": "BV1vcSczNEGb",
+    "query": "傅里叶变换拉普拉斯收敛域",
+    "expectedPart": 1,
+    "expectedStartSec": -1.0,
+    "expectedEndSec": -1.0,
+    "expectRefusal": true
+  }
+]
