@@ -1,0 +1,193 @@
+"""
+Step 0: B站课程视频数据验证脚本
+验证：
+1. 获取视频元数据（标题、时长、分P/章节、可用字幕列表）
+2. 拉取带时间戳的字幕（需浏览器 Cookie 或 cookies.txt 才能拿到 AI 字幕）
+3. 可选：下载低清视频流并用 ffmpeg 做翻页关键帧抽取
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+
+def run_cmd(cmd: list[str], check: bool = True) -> subprocess.CompletedProcess[str]:
+    print(f"\n>>> {' '.join(cmd)}")
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if check and proc.returncode != 0:
+        print(proc.stderr or proc.stdout, file=sys.stderr)
+        raise RuntimeError(f"Command failed with exit code {proc.returncode}")
+    return proc
+
+
+def build_cookie_args(browser: str | None, cookies_file: str | None) -> list[str]:
+    if cookies_file:
+        return ["--cookies", cookies_file]
+    if browser:
+        return ["--cookies-from-browser", browser]
+    return []
+
+
+def inspect_metadata(
+    yt_dlp: str, url: str, cookie_args: list[str], out_dir: Path
+) -> dict:
+    cmd = [yt_dlp, "--dump-single-json", "--no-warnings", *cookie_args, url]
+    proc = run_cmd(cmd)
+    info = json.loads(proc.stdout)
+
+    meta_path = out_dir / "metadata.json"
+    meta_path.write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    title = info.get("title", "N/A")
+    duration = info.get("duration") or 0
+    uploader = info.get("uploader", "N/A")
+    chapters = info.get("chapters") or []
+    subtitles = info.get("subtitles") or {}
+    auto_subs = info.get("automatic_captions") or {}
+    entries = info.get("entries")
+
+    print("\n=== 视频元数据 ===")
+    print(f"标题: {title}")
+    print(f"UP主: {uploader}")
+    if entries:
+        print(f"类型: 合集/多P，共 {len(entries)} 集")
+    else:
+        print(f"时长: {duration // 60}分{duration % 60}秒 ({duration}s)")
+    print(f"章节数: {len(chapters)}")
+    print(f"人工/官方字幕: {list(subtitles.keys()) or '无'}")
+    print(f"自动/AI字幕: {list(auto_subs.keys()) or '无'}")
+    print(f"完整元数据已保存: {meta_path}")
+    return info
+
+
+def download_subtitles(
+    yt_dlp: str, url: str, cookie_args: list[str], out_dir: Path
+) -> list[Path]:
+    sub_dir = out_dir / "subs"
+    sub_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        yt_dlp,
+        "--skip-download",
+        "--write-subs",
+        "--write-auto-subs",
+        "--sub-langs",
+        "all,-danmaku",
+        "--sub-format",
+        "srt/vtt/best",
+        "--no-playlist",
+        *cookie_args,
+        "-o",
+        str(sub_dir / "%(id)s.%(ext)s"),
+        url,
+    ]
+    run_cmd(cmd, check=False)
+    files = sorted(sub_dir.glob("*"))
+    print(f"\n=== 字幕文件 ({len(files)} 个) ===")
+    for f in files:
+        print(f"  - {f.name} ({f.stat().st_size} bytes)")
+    return files
+
+
+def extract_slides(
+    yt_dlp: str,
+    url: str,
+    cookie_args: list[str],
+    out_dir: Path,
+    scene_threshold: float,
+    max_duration: int | None,
+) -> list[Path]:
+    video_path = out_dir / "lowres.mp4"
+    slides_dir = out_dir / "slides"
+    slides_dir.mkdir(parents=True, exist_ok=True)
+
+    # 下载低清视频流（<=480p），省带宽和空间
+    dl_cmd = [
+        yt_dlp,
+        "--no-playlist",
+        "-f",
+        "bv*[height<=480][ext=mp4]/bv*[height<=480]/worst[ext=mp4]/worst",
+        *cookie_args,
+        "-o",
+        str(video_path),
+        url,
+    ]
+    if max_duration:
+        dl_cmd.extend(["--download-sections", f"*0-{max_duration}"])
+    run_cmd(dl_cmd)
+
+    # ffmpeg 场景切换抽帧，同时用 showinfo 记录每帧时间戳
+    vf = f"select='gt(scene,{scene_threshold})',showinfo"
+    ff_cmd = [
+        "ffmpeg",
+        "-y",
+        "-i",
+        str(video_path),
+        "-vf",
+        vf,
+        "-vsync",
+        "vfr",
+        str(slides_dir / "slide_%04d.jpg"),
+    ]
+    proc = run_cmd(ff_cmd)
+
+    # 解析每张关键帧的时间戳
+    timestamps = [
+        float(m.group(1))
+        for m in re.finditer(r"pts_time:([0-9.]+)", proc.stderr)
+    ]
+    frames = sorted(slides_dir.glob("slide_*.jpg"))
+    index = [
+        {"file": f.name, "time_sec": round(ts, 2)}
+        for f, ts in zip(frames, timestamps)
+    ]
+    index_path = slides_dir / "slides_index.json"
+    index_path.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    print(f"\n=== 翻页关键帧 ({len(frames)} 张, threshold={scene_threshold}) ===")
+    for item in index[:10]:
+        t = int(item["time_sec"])
+        print(f"  - {item['file']} @ {t // 60:02d}:{t % 60:02d}")
+    if len(index) > 10:
+        print(f"  ... 共 {len(index)} 张，详见 {index_path}")
+    return frames
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="验证 B站 课程视频元数据、字幕与翻页抽帧")
+    parser.add_argument("url", help="B站视频链接（如 https://www.bilibili.com/video/BVxxxx）")
+    parser.add_argument("--browser", choices=["edge", "chrome", "firefox"], help="从浏览器读取登录 Cookie")
+    parser.add_argument("--cookies", help="Netscape 格式的 cookies.txt 路径")
+    parser.add_argument("--extract-slides", action="store_true", help="同时验证低清视频下载与翻页抽帧")
+    parser.add_argument("--scene-threshold", type=float, default=0.25, help="ffmpeg 场景变化阈值（默认 0.25）")
+    parser.add_argument("--max-duration", type=int, default=300, help="抽帧验证最多下载前 N 秒（默认 300s，0 表示全片）")
+    parser.add_argument("--out", default="data/verify", help="输出目录")
+    args = parser.parse_args()
+
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    venv_ytdlp = Path(sys.executable).parent / "yt-dlp.exe"
+    yt_dlp = str(venv_ytdlp) if venv_ytdlp.exists() else "yt-dlp"
+    cookie_args = build_cookie_args(args.browser, args.cookies)
+
+    inspect_metadata(yt_dlp, args.url, cookie_args, out_dir)
+    download_subtitles(yt_dlp, args.url, cookie_args, out_dir)
+
+    if args.extract_slides:
+        max_dur = args.max_duration if args.max_duration > 0 else None
+        extract_slides(yt_dlp, args.url, cookie_args, out_dir, args.scene_threshold, max_dur)
+
+
+if __name__ == "__main__":
+    main()
