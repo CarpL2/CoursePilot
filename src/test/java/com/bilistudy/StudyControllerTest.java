@@ -69,5 +69,14 @@ class StudyControllerTest {
                 .andExpect(jsonPath("$[0].jumpUrl", is("https://www.bilibili.com/video/BV1WEBTEST?p=1&t=10")))
                 .andExpect(jsonPath("$[0].childText", containsString("Vibe Coding")))
                 .andExpect(jsonPath("$[0].childRawText", containsString("web coding")));
+
+        mockMvc.perform(get("/api/courses"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].bvid", is("BV1WEBTEST")));
+
+        mockMvc.perform(get("/api/weaknesses").param("bvid", "BV1WEBTEST"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
     }
 }
