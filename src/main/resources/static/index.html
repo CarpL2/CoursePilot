@@ -3,208 +3,540 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CoursePilot · 课航 — 本地课程学习 Agent</title>
+  <title>CoursePilot · 课航</title>
   <style>
-    :root { --bg:#0b1120; --card:#131c31; --card2:#0f172a; --line:#24324d; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; }
+    :root {
+      --paper: #F6F4EF;
+      --sidebar: #EFECE5;
+      --surface: #FCFBF8;
+      --surface-alt: #F3F0E9;
+      --line: #E3DED4;
+      --line-strong: #D3CCC0;
+      --ink: #1F2421;
+      --ink-2: #525B55;
+      --ink-3: #848C86;
+      --sage: #2D5A4C;
+      --sage-hover: #23473C;
+      --sage-soft: #E6F0EC;
+      --ok-fg: #1F6B48;
+      --ok-bg: #E6F4EC;
+      --warn-fg: #9A5B13;
+      --warn-bg: #FDF2E3;
+      --bad-fg: #A63434;
+      --bad-bg: #FCEBEC;
+      --radius: 12px;
+      --shadow: 0 1px 2px rgba(31, 36, 33, 0.04), 0 4px 14px rgba(31, 36, 33, 0.03);
+    }
     * { box-sizing: border-box; }
-    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
-    .wrap { max-width:1160px; margin:0 auto; padding:22px 18px 56px; }
-    header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding-bottom:14px; border-bottom:1px solid var(--line); margin-bottom:16px; }
-    header h1 { margin:0; font-size:22px; letter-spacing:0.3px; }
-    .sub { color:var(--muted); font-size:12px; }
-    .ctx-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-    .ctx-bar input { width:165px; }
-    .tabs { display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
-    .tab { background:var(--card); color:var(--muted); border:1px solid var(--line); border-radius:9px; padding:8px 16px; font-size:13px; font-weight:600; cursor:pointer; }
-    .tab.active { background:var(--accent); color:#082f49; border-color:var(--accent); }
-    .panel { display:none; }
-    .panel.active { display:block; }
-    .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-    @media (max-width:860px) { .grid { grid-template-columns:1fr; } }
-    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
-    .card h2 { margin:0 0 10px; font-size:16px; color:#f8fafc; }
-    label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
-    input[type="text"], input[type="number"], textarea, select { width:100%; background:var(--card2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; }
-    textarea { min-height:88px; resize:vertical; font-family:inherit; }
-    .row { display:flex; gap:8px; align-items:center; }
-    .row > * { flex:1; }
-    button.btn { margin-top:10px; background:var(--accent); color:#082f49; border:none; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; font-size:13px; }
-    button.btn.sec { background:#334155; color:#f1f5f9; }
-    button.btn.ok { background:var(--ok); color:#052e16; }
-    button.btn:hover { filter:brightness(1.08); }
-    button.btn:disabled { opacity:0.5; cursor:wait; }
-    .out { margin-top:12px; background:var(--card2); border:1px solid var(--line); border-radius:8px; padding:12px; font-size:13px; white-space:pre-wrap; max-height:420px; overflow:auto; }
-    .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; margin-right:6px; }
-    .b-ok { background:rgba(34,197,94,.18); color:var(--ok); }
-    .b-warn { background:rgba(245,158,11,.18); color:var(--warn); }
-    .b-bad { background:rgba(239,68,68,.18); color:var(--bad); }
-    .b-info { background:rgba(56,189,248,.16); color:var(--accent); }
-    a.jump { display:inline-block; margin:4px 6px 0 0; padding:4px 10px; background:#0c4a6e; color:#bae6fd; border-radius:6px; text-decoration:none; font-size:12px; }
-    a.jump:hover { background:#0369a1; }
-    .item { border-top:1px solid var(--line); padding:10px 0; }
-    .item:first-child { border-top:none; }
-    .course-pill { display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; background:var(--card2); cursor:pointer; }
-    .course-pill:hover { border-color:var(--accent); }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* App Shell */
+    .shell { display: flex; min-height: 100vh; }
+
+    /* Left Sidebar */
+    .aside {
+      width: 268px;
+      flex: 0 0 268px;
+      background: var(--sidebar);
+      border-right: 1px solid var(--line);
+      padding: 22px 14px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+    }
+    .brand { padding: 2px 8px; }
+    .brand-row { display: flex; align-items: center; justify-content: space-between; }
+    .brand-title { font-size: 18px; font-weight: 700; letter-spacing: 0.2px; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+    .brand-mark {
+      width: 26px; height: 26px; border-radius: 7px;
+      background: var(--sage); color: #FCFBF8;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 700;
+    }
+    .brand-sub { font-size: 11.5px; color: var(--ink-3); margin-top: 4px; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); display: inline-block; }
+    .status-dot.online { background: var(--ok-fg); box-shadow: 0 0 0 3px var(--ok-bg); }
+
+    .nav-group-label {
+      font-size: 11px; font-weight: 600; color: var(--ink-3);
+      text-transform: uppercase; letter-spacing: 0.6px;
+      padding: 0 10px; margin-bottom: 6px;
+    }
+    .nav-list { display: flex; flex-direction: column; gap: 3px; }
+    .nav-btn {
+      display: flex; align-items: center; justify-content: space-between;
+      width: 100%; border: none; background: transparent;
+      color: var(--ink-2); font-size: 13.5px; font-weight: 500;
+      padding: 9px 10px; border-radius: 9px; cursor: pointer; text-align: left;
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-btn:hover { background: rgba(31, 36, 33, 0.05); color: var(--ink); }
+    .nav-btn.active { background: var(--surface); color: var(--sage); font-weight: 600; box-shadow: var(--shadow); }
+    .nav-left { display: flex; align-items: center; gap: 9px; }
+    .nav-icon { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; flex-shrink: 0; }
+    .pill-count {
+      font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+      background: var(--bad-bg); color: var(--bad-fg); display: none;
+    }
+    .pill-count.show { display: inline-block; }
+
+    /* Sidebar Course List */
+    .course-section { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .course-header { display: flex; align-items: center; justify-content: space-between; padding: 0 10px; margin-bottom: 6px; }
+    .icon-link { border: none; background: none; color: var(--ink-3); font-size: 11.5px; cursor: pointer; padding: 2px 4px; border-radius: 5px; }
+    .icon-link:hover { color: var(--ink); background: rgba(0,0,0,0.04); }
+    .sidebar-courses { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+    .course-item {
+      padding: 9px 10px; border-radius: 9px; border: 1px solid transparent;
+      cursor: pointer; transition: all 0.15s; background: transparent;
+    }
+    .course-item:hover { background: rgba(252, 251, 248, 0.7); border-color: var(--line); }
+    .course-item.active { background: var(--surface); border-color: var(--line-strong); box-shadow: var(--shadow); }
+    .course-name { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .course-meta { font-size: 11px; color: var(--ink-3); margin-top: 2px; display: flex; justify-content: space-between; }
+
+    /* Main Workspace */
+    .main { flex: 1; min-width: 0; padding: 26px 34px 56px; overflow-y: auto; }
+    .container { max-width: 920px; margin: 0 auto; }
+
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      margin-bottom: 22px; padding-bottom: 16px; border-bottom: 1px solid var(--line);
+    }
+    .page-title { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.2px; }
+    .page-desc { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); }
+    .active-course-chip {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: var(--surface); border: 1px solid var(--line);
+      padding: 6px 10px; border-radius: 999px; font-size: 12px; color: var(--ink-2);
+    }
+    .active-course-chip input {
+      border: none; background: transparent; width: 122px; padding: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px; font-weight: 600; color: var(--sage); outline: none;
+    }
+
+    .view { display: none; animation: fadeIn 0.18s ease; }
+    .view.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    @media (max-width: 900px) {
+      .shell { flex-direction: column; }
+      .aside { width: 100%; height: auto; position: static; }
+      .main { padding: 18px 16px 40px; }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+      margin-bottom: 18px;
+    }
+    .card-title { margin: 0 0 4px; font-size: 15.5px; font-weight: 650; color: var(--ink); }
+    .card-sub { margin: 0 0 14px; font-size: 12.5px; color: var(--ink-3); }
+
+    label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-2); margin: 10px 0 5px; }
+    input[type="text"], input[type="number"], textarea {
+      width: 100%; background: var(--paper); color: var(--ink);
+      border: 1px solid var(--line-strong); border-radius: 9px;
+      padding: 9px 12px; font-size: 13.5px; font-family: inherit;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    input:focus, textarea:focus { outline: none; border-color: var(--sage); background: var(--surface); }
+    textarea { min-height: 92px; resize: vertical; }
+
+    .row { display: flex; gap: 10px; align-items: center; }
+    .row > * { flex: 1; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      border: 1px solid transparent; border-radius: 9px;
+      padding: 9px 15px; font-size: 13px; font-weight: 600; cursor: pointer;
+      transition: all 0.15s; margin-top: 12px;
+    }
+    .btn-primary { background: var(--sage); color: #FCFBF8; }
+    .btn-primary:hover { background: var(--sage-hover); }
+    .btn-ghost { background: var(--surface-alt); color: var(--ink-2); border-color: var(--line); }
+    .btn-ghost:hover { background: #EAE5DB; color: var(--ink); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; margin-top: 0; border-radius: 7px; }
+    .btn:disabled { opacity: 0.55; cursor: wait; }
+
+    /* Dropzone */
+    .file-box {
+      border: 1.5px dashed var(--line-strong); border-radius: 10px;
+      background: var(--paper); padding: 14px; text-align: center;
+      font-size: 12.5px; color: var(--ink-2);
+    }
+    .file-box input[type="file"] { font-size: 12.5px; max-width: 100%; }
+
+    /* Badges & Jump Links */
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    }
+    .b-ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .b-warn { background: var(--warn-bg); color: var(--warn-fg); }
+    .b-bad { background: var(--bad-bg); color: var(--bad-fg); }
+    .b-sage { background: var(--sage-soft); color: var(--sage); }
+    .b-muted { background: var(--surface-alt); color: var(--ink-2); }
+
+    a.jump {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 4px 10px; border-radius: 7px; text-decoration: none;
+      background: var(--sage-soft); color: var(--sage);
+      font-size: 12px; font-weight: 600; border: 1px solid rgba(45, 90, 76, 0.18);
+      transition: all 0.15s;
+    }
+    a.jump:hover { background: var(--sage); color: #FCFBF8; }
+
+    /* Pipeline Stepper */
+    .stepper { display: flex; gap: 6px; margin-top: 14px; }
+    .step-pill {
+      flex: 1; text-align: center; font-size: 11.5px; font-weight: 600;
+      padding: 6px 4px; border-radius: 7px; background: var(--surface-alt); color: var(--ink-3);
+    }
+    .step-pill.active { background: var(--sage-soft); color: var(--sage); }
+    .step-pill.done { background: var(--ok-bg); color: var(--ok-fg); }
+    .step-pill.fail { background: var(--bad-bg); color: var(--bad-fg); }
+
+    .log-box {
+      margin-top: 10px; padding: 10px 12px; border-radius: 9px;
+      background: var(--paper); border: 1px solid var(--line);
+      font-size: 12.5px; color: var(--ink-2); white-space: pre-wrap;
+    }
+
+    /* Syllabus Compression Bar */
+    .compress-banner {
+      background: var(--surface-alt); border: 1px solid var(--line);
+      border-radius: 10px; padding: 14px 16px; margin-bottom: 14px;
+    }
+    .compress-stats { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 10px; }
+    .compress-big { font-size: 20px; font-weight: 700; color: var(--sage); }
+    .bar-track { height: 9px; background: var(--line); border-radius: 999px; overflow: hidden; margin-top: 10px; }
+    .bar-fill { height: 100%; background: var(--sage); border-radius: 999px; transition: width 0.4s ease; }
+
+    .list-item { padding: 13px 0; border-top: 1px solid var(--line); }
+    .list-item:first-child { border-top: none; padding-top: 2px; }
+
+    /* Chat Q&A */
+    .chat-feed {
+      display: flex; flex-direction: column; gap: 14px;
+      min-height: 280px; max-height: 480px; overflow-y: auto;
+      padding: 6px 2px 12px;
+    }
+    .msg-user {
+      align-self: flex-end; max-width: 82%;
+      background: var(--sage); color: #FCFBF8;
+      padding: 10px 14px; border-radius: 14px 14px 4px 14px;
+      font-size: 13.5px;
+    }
+    .msg-bot {
+      align-self: flex-start; width: 100%; max-width: 94%;
+      background: var(--paper); border: 1px solid var(--line);
+      padding: 14px 16px; border-radius: 4px 14px 14px 14px;
+      font-size: 13.5px; color: var(--ink);
+    }
+    .msg-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
+    .msg-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line-strong); }
+    .chips { display: flex; flex-wrap: wrap; gap: 7px; margin: 10px 0 4px; }
+    .chip {
+      border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink-2);
+      border-radius: 999px; padding: 5px 12px; font-size: 12px; cursor: pointer;
+    }
+    .chip:hover { border-color: var(--sage); color: var(--sage); background: var(--sage-soft); }
+
+    code.inline { background: var(--surface-alt); padding: 1px 6px; border-radius: 5px; font-size: 12.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
+<div class="shell">
+  <!-- Left Sidebar -->
+  <aside class="aside">
+    <div class="brand">
+      <div class="brand-row">
+        <div class="brand-title"><span class="brand-mark">航</span> CoursePilot</div>
+        <span id="healthDot" class="status-dot" title="检查服务状态"></span>
+      </div>
+      <div class="brand-sub">课航 · 本地优先课程学习 Agent</div>
+    </div>
+
     <div>
-      <h1>CoursePilot · 课航</h1>
-      <div class="sub">Local-first 课程学习 Agent · Spring Boot 3 + SQLite FTS5/Vector RRF + 薄 Runtime + 确定性引用校验</div>
+      <div class="nav-group-label">学习工作台</div>
+      <div class="nav-list">
+        <button class="nav-btn active" data-view="ingest">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            课程库与导入
+          </span>
+        </button>
+        <button class="nav-btn" data-view="syllabus">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            考纲对齐与砍时长
+          </span>
+        </button>
+        <button class="nav-btn" data-view="qa">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+            以题定位到秒
+          </span>
+        </button>
+        <button class="nav-btn" data-view="quiz">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            自测与薄弱点本
+          </span>
+          <span id="weakBadge" class="pill-count">0</span>
+        </button>
+      </div>
     </div>
-    <div class="ctx-bar">
-      <span class="sub">当前课程 BV：</span>
-      <input id="activeBvid" type="text" value="BV1vcSczNEGb" />
-      <span id="healthStatus" class="sub">检查服务中...</span>
+
+    <div class="course-section">
+      <div class="course-header">
+        <span class="nav-group-label" style="padding:0;margin:0;">已索引课程</span>
+        <button id="btnRefreshCourses" class="icon-link">刷新</button>
+      </div>
+      <div id="sidebarCourses" class="sidebar-courses">
+        <div style="font-size:12px;color:var(--ink-3);padding:8px 10px;">加载中...</div>
+      </div>
     </div>
-  </header>
+  </aside>
 
-  <nav class="tabs">
-    <button class="tab active" data-tab="ingest">1. 课程库与导入</button>
-    <button class="tab" data-tab="syllabus">2. 考纲对齐与砍时长</button>
-    <button class="tab" data-tab="qa">3. 以题定位到秒</button>
-    <button class="tab" data-tab="quiz">4. 考点自测与薄弱点本</button>
-  </nav>
-
-  <!-- TAB 1: 课程库与导入 -->
-  <div id="tab-ingest" class="panel active">
-    <div class="grid">
-      <section class="card">
-        <h2>B 站链接一键异步入库（Python Sidecar）</h2>
-        <label>B 站课程 URL（将后台调度 yt-dlp + 本地 cookies.txt 拉取并建索引）</label>
-        <input id="biliUrl" type="text" placeholder="https://www.bilibili.com/video/BV1vcSczNEGb/" value="https://www.bilibili.com/video/BV1vcSczNEGb/" />
-        <label>课程名称</label>
-        <input id="biliTitle" type="text" value="从 Vibe Coding 到 SDD" />
-        <button id="btnBiliIngest" class="btn">提交异步摄取任务</button>
-        <div id="biliJobOut" class="out">等待提交异步任务...</div>
-      </section>
-
-      <section class="card">
-        <h2>本地 .srt 字幕直接导入</h2>
-        <div class="row">
-          <div><label>分 P 序号</label><input id="partIndex" type="number" value="1" min="1" /></div>
-          <div><label>分 P 标题</label><input id="videoTitle" type="text" value="P1 Vibe Coding 与 SDD" /></div>
-        </div>
-        <label>选择 .srt 字幕文件</label>
-        <input id="srtFile" type="file" accept=".srt,.txt" />
-        <button id="btnIngestSrt" class="btn">导入并建父子索引（含术语纠偏）</button>
-        <div id="ingestOut" class="out">等待选择 .srt 文件...</div>
-      </section>
-
-      <section class="card" style="grid-column:1 / -1;">
-        <div class="row" style="justify-content:space-between;">
-          <h2 style="margin:0;">已索引课程库（点击切换当前课程）</h2>
-          <button id="btnRefreshCourses" class="btn sec" style="flex:0 0 auto;margin:0;">刷新列表</button>
-        </div>
-        <div id="courseList" style="margin-top:12px;">加载中...</div>
-      </section>
-    </div>
-  </div>
-
-  <!-- TAB 2: 考纲对齐 -->
-  <div id="tab-syllabus" class="panel">
-    <section class="card">
-      <h2>考纲 / PPT 导入与“砍时长”考点对齐</h2>
-      <div class="grid">
+  <!-- Right Main Content -->
+  <main class="main">
+    <div class="container">
+      <div class="topbar">
         <div>
-          <label>方式 A：粘贴 Markdown / TXT 考纲</label>
-          <textarea id="sylText"># 期末考纲
-- Vibe Coding 与 SDD：掌握规范驱动编程的核心区别与优势
-- Raft 一致性算法：领导者选举与日志复制</textarea>
-          <button id="btnImportText" class="btn">导入文本考纲</button>
+          <h1 id="viewTitle" class="page-title">课程库与导入</h1>
+          <p id="viewDesc" class="page-desc">输入 B 站课程链接自动拉取字幕并建立父子时间片索引，或直接上传本地 .srt 文件。</p>
         </div>
-        <div>
-          <label>方式 B：上传 PDF 考纲 / PPT 讲义（Apache PDFBox 逐页解析）</label>
-          <input id="sylPdf" type="file" accept=".pdf" />
-          <div style="margin-top:8px;">
-            <button id="btnImportPdf" class="btn">上传 PDF 考纲</button>
-            <button id="btnAlign" class="btn ok" style="margin-left:6px;">执行考点对齐 &amp; 砍时长</button>
-            <button id="btnClearSyl" class="btn sec" style="margin-left:6px;">清空旧考纲</button>
+        <div class="active-course-chip" title="当前操作的课程 BV 号，可点击左侧课程切换或直接输入">
+          <span>当前课程</span>
+          <input id="activeBvid" type="text" value="BV1vcSczNEGb" />
+        </div>
+      </div>
+
+      <!-- VIEW 1: 课程库与导入 -->
+      <section id="view-ingest" class="view active">
+        <div class="grid-2">
+          <div class="card">
+            <h2 class="card-title">B 站链接一键异步入库</h2>
+            <p class="card-sub">后台通过 Python Sidecar 直连拉取元数据与 AI 字幕，自动术语纠偏并入库。</p>
+            <label>课程链接</label>
+            <input id="biliUrl" type="text" value="https://www.bilibili.com/video/BV1vcSczNEGb/" placeholder="https://www.bilibili.com/video/BV..." />
+            <label>课程名称</label>
+            <input id="biliTitle" type="text" value="从 Vibe Coding 到 SDD" />
+            <button id="btnBiliIngest" class="btn btn-primary">提交异步摄取任务</button>
+
+            <div class="stepper" id="ingestStepper">
+              <div class="step-pill" data-s="PENDING">1. 排队</div>
+              <div class="step-pill" data-s="FETCHING">2. 拉取字幕</div>
+              <div class="step-pill" data-s="INDEXING">3. 建索引</div>
+              <div class="step-pill" data-s="DONE">4. 完成</div>
+            </div>
+            <div id="biliJobOut" class="log-box">就绪：点击按钮即可启动后台异步入库。</div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">本地 .srt 字幕直传</h2>
+            <p class="card-sub">支持单集字幕直接导入，自动保留 raw_text 并执行术语表纠偏。</p>
+            <div class="row">
+              <div><label>分 P 序号</label><input id="partIndex" type="number" value="1" min="1" /></div>
+              <div><label>分 P 标题</label><input id="videoTitle" type="text" value="P1 Vibe Coding 与 SDD" /></div>
+            </div>
+            <label>选择字幕文件</label>
+            <div class="file-box">
+              <input id="srtFile" type="file" accept=".srt,.txt" />
+            </div>
+            <button id="btnIngestSrt" class="btn btn-primary">导入并建父子索引</button>
+            <div id="ingestOut" class="log-box">等待选择 .srt 字幕文件。</div>
           </div>
         </div>
-      </div>
-      <div id="alignOut" class="out">先导入考纲，再点击“执行考点对齐 &amp; 砍时长”。</div>
-    </section>
-  </div>
-
-  <!-- TAB 3: 以题定位 -->
-  <div id="tab-qa" class="panel">
-    <section class="card">
-      <h2>以题定位到秒（DeepSeek + 确定性引用校验）</h2>
-      <label>输入往年真题或知识点疑问</label>
-      <textarea id="qaQuery">Vibe Coding 和 SDD 的核心区别是什么？</textarea>
-      <div class="row">
-        <button id="btnQa" class="btn">提问并定位到秒</button>
-        <button id="btnRefuse" class="btn sec">试一道超纲题（验证 0 Token 拒答）</button>
-      </div>
-      <div id="qaOut" class="out">等待提问...</div>
-    </section>
-  </div>
-
-  <!-- TAB 4: 考点自测与薄弱点记忆 -->
-  <div id="tab-quiz" class="panel">
-    <div class="grid">
-      <section class="card">
-        <h2>考点防假懂自测（出题 + 批改）</h2>
-        <label>输入要自测的考点</label>
-        <input id="quizTopic" type="text" value="Vibe Coding 与 SDD" />
-        <button id="btnGenQuiz" class="btn">基于课程证据生成 2 道自测题</button>
-        <div id="quizBox" style="margin-top:12px;">点击上方按钮生成自测题，答错将自动沉淀到右侧薄弱点记忆。</div>
       </section>
 
-      <section class="card">
-        <div class="row" style="justify-content:space-between;">
-          <h2 style="margin:0;">考前薄弱点回跳清单（Weakness Memory）</h2>
-          <button id="btnRefreshWeak" class="btn sec" style="flex:0 0 auto;margin:0;">刷新</button>
+      <!-- VIEW 2: 考纲对齐与砍时长 -->
+      <section id="view-syllabus" class="view">
+        <div class="card">
+          <h2 class="card-title">导入你的考纲或老师 PPT</h2>
+          <p class="card-sub">支持直接粘贴 Markdown/TXT 考点，或上传 PDF 讲义（Apache PDFBox 逐页提取页码）。</p>
+          <div class="grid-2">
+            <div>
+              <label>Markdown / TXT 考纲</label>
+              <textarea id="sylText"># 期末考纲
+- Vibe Coding 与 SDD：掌握规范驱动编程的核心区别与优势
+- Raft 一致性算法：领导者选举与日志复制</textarea>
+              <button id="btnImportText" class="btn btn-ghost">保存文本考纲</button>
+            </div>
+            <div>
+              <label>PDF 考纲 / PPT 讲义</label>
+              <div class="file-box" style="padding:26px 14px;">
+                <input id="sylPdf" type="file" accept=".pdf" />
+                <div style="margin-top:6px;font-size:11.5px;color:var(--ink-3);">保留每页页码（P1 / P2...）便于回溯</div>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                <button id="btnImportPdf" class="btn btn-ghost">解析并保存 PDF</button>
+                <button id="btnAlign" class="btn btn-primary">执行考点对齐 &amp; 计算砍时长</button>
+                <button id="btnClearSyl" class="btn btn-ghost">清空旧考纲</button>
+              </div>
+            </div>
+          </div>
         </div>
-        <div id="weaknessList" class="out" style="max-height:480px;">暂无薄弱点记录。</div>
+
+        <div class="card">
+          <h2 class="card-title">学习路径压缩结果</h2>
+          <p class="card-sub">仅推荐有真实字幕证据支撑的片段，课程未涉及考点明确标为 not_covered。</p>
+          <div id="alignOut" class="log-box">先保存一份考纲，再点击“执行考点对齐 &amp; 计算砍时长”。</div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: 以题定位到秒 -->
+      <section id="view-qa" class="view">
+        <div class="card">
+          <div id="chatFeed" class="chat-feed">
+            <div class="msg-bot">
+              <div class="msg-meta"><span class="badge b-sage">CoursePilot</span><span class="badge b-ok">零幻觉时间戳校验已开启</span></div>
+              你好！把你卡壳的真题或知识点发给我，我会基于当前课程的父子时间片证据作答，并给出经过 <strong>CitationValidator</strong> 确定性校验的精确秒级跳转链接。
+            </div>
+          </div>
+
+          <div class="chips">
+            <button class="chip" data-q="Vibe Coding 和 SDD 的核心区别是什么？">示例：Vibe Coding 和 SDD 的区别</button>
+            <button class="chip" data-q="老师提到了哪些 AI 编程工具？">示例：提到了哪些 AI 编程工具</button>
+            <button class="chip" data-q="量子纠缠的贝尔不等式如何推导？">边界测试：超纲题（0 Token 拒答）</button>
+          </div>
+
+          <div class="row" style="margin-top:8px;align-items:flex-end;">
+            <textarea id="qaQuery" style="min-height:58px;" placeholder="输入一道往年真题或课程疑问（Ctrl + Enter 发送）...">Vibe Coding 和 SDD 的核心区别是什么？</textarea>
+            <button id="btnQa" class="btn btn-primary" style="flex:0 0 auto;height:58px;margin-top:0;padding:0 22px;">提问定位</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: 考点自测与薄弱点本 -->
+      <section id="view-quiz" class="view">
+        <div class="grid-2">
+          <div class="card">
+            <h2 class="card-title">考点防假懂自测</h2>
+            <p class="card-sub">基于真实视频片段出题，批改未通过会自动沉淀到右侧薄弱点记忆。</p>
+            <label>自测考点关键词</label>
+            <div class="row">
+              <input id="quizTopic" type="text" value="Vibe Coding 与 SDD" />
+              <button id="btnGenQuiz" class="btn btn-primary" style="flex:0 0 auto;margin-top:0;">生成 2 道题</button>
+            </div>
+            <div id="quizBox" style="margin-top:14px;font-size:13px;color:var(--ink-2);">输入考点并点击“生成 2 道题”开始自测。</div>
+          </div>
+
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin-bottom:4px;">
+              <div>
+                <h2 class="card-title">考前薄弱点回跳清单</h2>
+                <p class="card-sub" style="margin-bottom:8px;">按错误次数降序排列，直达原视频漏听秒数。</p>
+              </div>
+              <button id="btnRefreshWeak" class="btn btn-ghost btn-sm" style="flex:0 0 auto;">刷新</button>
+            </div>
+            <div id="weaknessList" style="font-size:13px;color:var(--ink-2);">暂无待攻克的薄弱点。</div>
+          </div>
+        </div>
       </section>
     </div>
-  </div>
+  </main>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
 const bvid = () => $('activeBvid').value.trim();
 
-// Tab 切换
-document.querySelectorAll('.tab').forEach(btn => {
+const VIEW_META = {
+  ingest: ['课程库与导入', '输入 B 站课程链接自动拉取字幕并建立父子时间片索引，或直接上传本地 .srt 文件。'],
+  syllabus: ['考纲对齐与砍时长', '导入你的考试大纲或 PPT，将冗长课程精准压缩为必看时间段。'],
+  qa: ['以题定位到秒', '输入真题或知识点疑问，获取带确定性引用校验的秒级视频定位。'],
+  quiz: ['自测与薄弱点本', '通过针对性小测检验真懂与否，错题自动绑定原视频秒数沉淀为考前清单。']
+};
+
+document.querySelectorAll('.nav-btn').forEach(btn => {
   btn.onclick = () => {
-    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
-    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    const v = btn.dataset.view;
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(p => p.classList.remove('active'));
     btn.classList.add('active');
-    $('tab-' + btn.dataset.tab).classList.add('active');
-    if (btn.dataset.tab === 'quiz') loadWeaknesses();
-    if (btn.dataset.tab === 'ingest') loadCourses();
+    $('view-' + v).classList.add('active');
+    $('viewTitle').textContent = VIEW_META[v][0];
+    $('viewDesc').textContent = VIEW_META[v][1];
+    if (v === 'quiz') loadWeaknesses();
+    if (v === 'ingest') loadCourses();
   };
 });
 
-fetch('/api/health').then(r => r.json()).then(d => {
-  $('healthStatus').innerHTML = `<span class="badge b-ok">在线</span> ${d.service}`;
-}).catch(() => { $('healthStatus').innerHTML = `<span class="badge b-bad">离线</span>`; });
+fetch('/api/health').then(r => r.json()).then(() => {
+  $('healthDot').classList.add('online');
+  $('healthDot').title = 'CoursePilot 服务在线';
+}).catch(() => { $('healthDot').title = '服务离线'; });
 
 async function loadCourses() {
   try {
     const list = await (await fetch('/api/courses')).json();
-    if (!list.length) { $('courseList').innerHTML = '<div class="sub">暂无已入库课程，请先从上方导入字幕或提交 B 站链接。</div>'; return; }
-    $('courseList').innerHTML = list.map(c =>
-      `<div class="course-pill" onclick="selectCourse('${escapeHtml(c.bvid)}','${escapeHtml(c.title)}')">
-        <div><b>${escapeHtml(c.title)}</b> <span class="badge b-info">${escapeHtml(c.bvid)}</span></div>
-        <div class="sub">${c.videoCount} 分P · ${c.chunkCount} 检索片 · ${Math.round(c.totalDuration)}s</div>
-      </div>`
-    ).join('');
-  } catch (e) { $('courseList').textContent = '加载失败: ' + e; }
+    if (!list.length) {
+      $('sidebarCourses').innerHTML = '<div style="font-size:12px;color:var(--ink-3);padding:8px 10px;">暂无已索引课程</div>';
+      return;
+    }
+    const cur = bvid();
+    $('sidebarCourses').innerHTML = list.map(c => `
+      <div class="course-item ${c.bvid === cur ? 'active' : ''}" onclick="selectCourse('${escapeHtml(c.bvid)}','${escapeHtml(c.title)}')">
+        <div class="course-name">${escapeHtml(c.title)}</div>
+        <div class="course-meta"><span>${escapeHtml(c.bvid)}</span><span>${c.videoCount}P · ${c.chunkCount}片</span></div>
+      </div>`).join('');
+  } catch (e) {
+    $('sidebarCourses').innerHTML = '<div style="font-size:12px;color:var(--bad-fg);padding:8px 10px;">加载失败</div>';
+  }
 }
-window.selectCourse = (bv, title) => { $('activeBvid').value = bv; $('biliTitle').value = title; };
+window.selectCourse = (bv, title) => {
+  $('activeBvid').value = bv;
+  $('biliTitle').value = title;
+  loadCourses();
+  loadWeaknesses();
+};
 $('btnRefreshCourses').onclick = loadCourses;
+$('activeBvid').onchange = () => { loadCourses(); loadWeaknesses(); };
 loadCourses();
 
-// 1A. 异步 B 站 URL 入库
+// Pipeline Stepper Helper
+function setStepper(state) {
+  const order = ['PENDING', 'FETCHING', 'INDEXING', 'DONE'];
+  const idx = order.indexOf(state);
+  document.querySelectorAll('#ingestStepper .step-pill').forEach((el, i) => {
+    el.className = 'step-pill';
+    if (state === 'FAILED') {
+      el.classList.add(i === 1 ? 'fail' : (i === 0 ? 'done' : ''));
+    } else if (state === 'DONE') {
+      el.classList.add('done');
+    } else if (i < idx) {
+      el.classList.add('done');
+    } else if (i === idx) {
+      el.classList.add('active');
+    }
+  });
+}
+
+// 1A. Bilibili Async Ingest
 $('btnBiliIngest').onclick = async () => {
   $('btnBiliIngest').disabled = true;
-  $('biliJobOut').textContent = '正在提交异步任务...';
+  setStepper('PENDING');
+  $('biliJobOut').textContent = '正在提交异步摄取任务...';
   try {
     const job = await (await fetch('/api/ingest/bili', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -213,55 +545,57 @@ $('btnBiliIngest').onclick = async () => {
     $('activeBvid').value = job.bvid;
     const poll = setInterval(async () => {
       const cur = await (await fetch('/api/ingest/jobs/' + job.jobId)).json();
-      $('biliJobOut').textContent = `任务 [${cur.jobId}] 状态: ${cur.state}\n${cur.message}`;
+      setStepper(cur.state);
+      $('biliJobOut').textContent = `任务 [${cur.jobId}] · ${cur.state}\n${cur.message}`;
       if (cur.state === 'DONE' || cur.state === 'FAILED') {
         clearInterval(poll);
         $('btnBiliIngest').disabled = false;
         loadCourses();
       }
-    }, 1500);
-  } catch (e) { $('biliJobOut').textContent = '提交失败: ' + e; $('btnBiliIngest').disabled = false; }
+    }, 1200);
+  } catch (e) {
+    setStepper('FAILED');
+    $('biliJobOut').textContent = '提交失败：' + e;
+    $('btnBiliIngest').disabled = false;
+  }
 };
 
-// 1B. 本地 SRT 上传
+// 1B. SRT Upload
 $('btnIngestSrt').onclick = async () => {
   const file = $('srtFile').files[0];
-  if (!file) { $('ingestOut').textContent = '请先选择 .srt 文件。'; return; }
+  if (!file) { $('ingestOut').textContent = '请先选择一个 .srt 字幕文件。'; return; }
   const fd = new FormData();
-  fd.append('bvid', bvid());
-  fd.append('courseTitle', $('biliTitle').value.trim());
-  fd.append('partIndex', $('partIndex').value);
-  fd.append('videoTitle', $('videoTitle').value.trim());
-  fd.append('usePolish', 'true');
-  fd.append('file', file);
+  fd.append('bvid', bvid()); fd.append('courseTitle', $('biliTitle').value.trim());
+  fd.append('partIndex', $('partIndex').value); fd.append('videoTitle', $('videoTitle').value.trim());
+  fd.append('usePolish', 'true'); fd.append('file', file);
   $('btnIngestSrt').disabled = true;
   try {
     const d = await (await fetch('/api/ingest/srt-file', { method: 'POST', body: fd })).json();
-    $('ingestOut').textContent = `导入成功！原始段: ${d.rawSegmentCount} | Parent: ${d.parentCount} | Child: ${d.childCount}\n术语纠偏: ${JSON.stringify(d.polishReplacements)}`;
+    $('ingestOut').textContent = `导入成功！原始字幕段 ${d.rawSegmentCount} 条 → Parent ${d.parentCount} 章节 / Child ${d.childCount} 检索片\n术语纠偏：${JSON.stringify(d.polishReplacements)}`;
     loadCourses();
-  } catch (e) { $('ingestOut').textContent = '导入失败: ' + e; }
+  } catch (e) { $('ingestOut').textContent = '导入失败：' + e; }
   finally { $('btnIngestSrt').disabled = false; }
 };
 
-// 2. 考纲对齐
+// 2. Syllabus
 $('btnImportText').onclick = async () => {
   const items = await (await fetch('/api/syllabus/import', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ bvid: bvid(), courseTitle: $('biliTitle').value.trim(), sourceFile: 'manual.md', content: $('sylText').value })
   })).json();
-  $('alignOut').textContent = `已导入 ${items.length} 条考点，请点击“执行考点对齐 & 砍时长”。`;
+  $('alignOut').textContent = `已保存 ${items.length} 条文本考点，点击“执行考点对齐 & 计算砍时长”查看压缩路径。`;
 };
 $('btnImportPdf').onclick = async () => {
   const file = $('sylPdf').files[0];
-  if (!file) { $('alignOut').textContent = '请先选择 PDF 文件。'; return; }
+  if (!file) { $('alignOut').textContent = '请先选择 PDF 考纲文件。'; return; }
   const fd = new FormData();
   fd.append('bvid', bvid()); fd.append('courseTitle', $('biliTitle').value.trim()); fd.append('file', file);
   const items = await (await fetch('/api/syllabus/import-pdf', { method: 'POST', body: fd })).json();
-  $('alignOut').textContent = `PDF 解析完成，共导入 ${items.length} 条考点。`;
+  $('alignOut').textContent = `PDF 解析成功，共提取 ${items.length} 条考点。`;
 };
 $('btnClearSyl').onclick = async () => {
   await fetch('/api/syllabus?bvid=' + encodeURIComponent(bvid()), { method: 'DELETE' });
-  $('alignOut').textContent = '已清空该课程旧考纲。';
+  $('alignOut').textContent = '已清空该课程的旧考纲记录。';
 };
 $('btnAlign').onclick = async () => {
   $('btnAlign').disabled = true;
@@ -271,60 +605,94 @@ $('btnAlign').onclick = async () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bvid: bvid() })
     })).json();
-    const header = `<div style="margin-bottom:10px;"><span class="badge b-ok">必看 ${r.mustWatchCount}</span><span class="badge b-warn">选看 ${r.optionalCount}</span><span class="badge b-bad">未覆盖 ${r.notCoveredCount}</span> 总时长 <b>${r.courseTotalDurationSec}s</b> → 必看 <b>${r.mustWatchDurationSec}s</b>（节省 <b>${r.savedPercent}%</b>）</div>`;
+    const watchPct = r.courseTotalDurationSec > 0 ? Math.min(100, Math.round((r.mustWatchDurationSec / r.courseTotalDurationSec) * 100)) : 0;
+    const banner = `
+      <div class="compress-banner">
+        <div class="compress-stats">
+          <div>
+            <span class="badge b-ok">必看 ${r.mustWatchCount}</span>
+            <span class="badge b-warn">选看 ${r.optionalCount}</span>
+            <span class="badge b-bad">未覆盖 ${r.notCoveredCount}</span>
+          </div>
+          <div>原时长 <b>${fmtDur(r.courseTotalDurationSec)}</b> → 必看 <b>${fmtDur(r.mustWatchDurationSec)}</b> · <span class="compress-big">节省 ${r.savedPercent}%</span></div>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:${Math.max(4, watchPct)}%"></div></div>
+      </div>`;
     const rows = (r.items || []).map(it => {
       const cls = it.verdict === 'must_watch' ? 'b-ok' : (it.verdict === 'optional' ? 'b-warn' : 'b-bad');
-      const jump = it.matchedEvidence ? `<a class="jump" target="_blank" href="${it.matchedEvidence.jumpUrl}">直达 P${it.matchedEvidence.partIndex} ${fmtSec(it.matchedEvidence.startSec)}</a>` : '';
-      return `<div class="item"><span class="badge ${cls}">${it.verdict}</span> <b>${escapeHtml(it.topic)}</b> <span class="sub">(${escapeHtml(it.pageRef)})</span><br/><span class="sub">${escapeHtml(it.reason)}</span> ${jump}</div>`;
+      const label = it.verdict === 'must_watch' ? '必看' : (it.verdict === 'optional' ? '选看' : '未覆盖');
+      const jump = it.matchedEvidence ? `<a class="jump" target="_blank" href="${it.matchedEvidence.jumpUrl}">直达 P${it.matchedEvidence.partIndex} ${fmtSec(it.matchedEvidence.startSec)} ↗</a>` : '';
+      return `<div class="list-item">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div><span class="badge ${cls}">${label}</span> <strong>${escapeHtml(it.topic)}</strong> <span style="font-size:12px;color:var(--ink-3);">${escapeHtml(it.pageRef || '')}</span></div>
+          ${jump}
+        </div>
+        <div style="font-size:12.5px;color:var(--ink-2);margin-top:4px;">${escapeHtml(it.reason)}</div>
+      </div>`;
     }).join('');
-    $('alignOut').innerHTML = header + rows;
-  } catch (e) { $('alignOut').textContent = '对齐失败: ' + e; }
+    $('alignOut').innerHTML = banner + rows;
+  } catch (e) { $('alignOut').textContent = '对齐失败：' + e; }
   finally { $('btnAlign').disabled = false; }
 };
 
-// 3. 以题定位
-async function runQa(query) {
+// 3. Chat Q&A
+async function sendQa(query) {
+  if (!query) return;
+  const feed = $('chatFeed');
+  feed.insertAdjacentHTML('beforeend', `<div class="msg-user">${escapeHtml(query)}</div>`);
+  const pendingId = 'bot-' + Date.now();
+  feed.insertAdjacentHTML('beforeend', `<div id="${pendingId}" class="msg-bot" style="color:var(--ink-3);">正在检索父子时间片并校验引用...</div>`);
+  feed.scrollTop = feed.scrollHeight;
   $('btnQa').disabled = true;
-  $('qaOut').textContent = '正在检索证据并调用 DeepSeek...';
   try {
     const d = await (await fetch('/api/qa', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, bvid: bvid(), topK: 3 })
     })).json();
     const badges = [
-      d.citationValid ? '<span class="badge b-ok">引用校验 100% 合法</span>' : '<span class="badge b-bad">拦截越界引用</span>',
-      d.refused ? '<span class="badge b-warn">已确定性拒答</span>' : '',
+      d.citationValid ? '<span class="badge b-ok">引用校验 100% 合法</span>' : '<span class="badge b-bad">已拦截越界引用</span>',
+      d.refused ? '<span class="badge b-warn">确定性拒答</span>' : '',
       d.degraded ? '<span class="badge b-warn">降级纯检索</span>' : '',
-      `<span class="badge b-info">${d.latencyMs}ms | in:${d.tokensIn} out:${d.tokensOut}</span>`
+      `<span class="badge b-muted">${d.latencyMs}ms · in:${d.tokensIn} out:${d.tokensOut}</span>`
     ].join('');
-    const links = (d.citations || []).map(c => `<a class="jump" target="_blank" href="${c.jumpUrl}">[${c.id}] 跳转 P${c.partIndex} ${fmtSec(c.startSec)}</a>`).join('');
-    $('qaOut').innerHTML = `<div style="margin-bottom:8px;">${badges}</div><div>${renderLiteMd(d.answer)}</div><div style="margin-top:8px;">${links}</div>`;
-  } catch (e) { $('qaOut').textContent = '请求失败: ' + e; }
-  finally { $('btnQa').disabled = false; }
+    const links = (d.citations || []).map(c => `<a class="jump" target="_blank" href="${c.jumpUrl}">[${c.id}] P${c.partIndex} ${fmtSec(c.startSec)} ↗</a>`).join('');
+    $(pendingId).style.color = 'var(--ink)';
+    $(pendingId).innerHTML = `<div class="msg-meta">${badges}</div><div>${renderLiteMd(d.answer)}</div>${links ? `<div class="msg-links">${links}</div>` : ''}`;
+    feed.scrollTop = feed.scrollHeight;
+  } catch (e) {
+    $(pendingId).textContent = '请求失败：' + e;
+  } finally { $('btnQa').disabled = false; }
 }
-$('btnQa').onclick = () => runQa($('qaQuery').value.trim());
-$('btnRefuse').onclick = () => { $('qaQuery').value = '量子纠缠的贝尔不等式如何推导？'; runQa($('qaQuery').value); };
+$('btnQa').onclick = () => { const q = $('qaQuery').value.trim(); sendQa(q); };
+$('qaQuery').addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'Enter') $('btnQa').click(); });
+document.querySelectorAll('.chip').forEach(ch => ch.onclick = () => { $('qaQuery').value = ch.dataset.q; sendQa(ch.dataset.q); });
 
-// 4. 考点自测与薄弱点记忆
+// 4. Quiz & Weakness Memory
 let currentQuiz = [];
 $('btnGenQuiz').onclick = async () => {
   $('btnGenQuiz').disabled = true;
-  $('quizBox').innerHTML = '<div class="sub">正在基于课程证据生成自测题...</div>';
+  $('quizBox').innerHTML = '<div style="color:var(--ink-3);">正在基于课程证据出题...</div>';
   try {
     const res = await (await fetch('/api/quiz/generate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bvid: bvid(), topic: $('quizTopic').value.trim(), count: 2 })
     })).json();
     currentQuiz = res.questions || [];
-    if (!currentQuiz.length) { $('quizBox').innerHTML = '<div class="sub">未检索到该考点的课程片段，请先导入课程字幕或换一个考点。</div>'; return; }
+    if (!currentQuiz.length) { $('quizBox').innerHTML = '<div class="log-box">未检索到该考点的课程片段，请换一个考点关键词。</div>'; return; }
     $('quizBox').innerHTML = currentQuiz.map((q, i) => `
-      <div class="item">
-        <div><b>Q${i + 1}. ${escapeHtml(q.question)}</b> <span class="badge b-info">${escapeHtml(q.timeRange)}</span></div>
-        <textarea id="ans-${i}" placeholder="写下你的理解..." style="margin-top:6px;min-height:64px;"></textarea>
-        <button class="btn ok" onclick="gradeOne(${i})">提交批改</button>
-        <div id="grade-${i}" class="sub" style="margin-top:6px;"></div>
+      <div class="list-item">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+          <strong>Q${i + 1}. ${escapeHtml(q.question)}</strong>
+          <span class="badge b-sage">${escapeHtml(q.timeRange)}</span>
+        </div>
+        <textarea id="ans-${i}" placeholder="写下你的理解，检验是否真的掌握..." style="margin-top:8px;min-height:68px;"></textarea>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:8px;">
+          <button class="btn btn-primary btn-sm" onclick="gradeOne(${i})">提交批改</button>
+          <a class="jump" target="_blank" href="${q.jumpUrl}">查看原片段 ↗</a>
+        </div>
+        <div id="grade-${i}" style="margin-top:8px;font-size:12.5px;"></div>
       </div>`).join('');
-  } catch (e) { $('quizBox').textContent = '出题失败: ' + e; }
+  } catch (e) { $('quizBox').textContent = '出题失败：' + e; }
   finally { $('btnGenQuiz').disabled = false; }
 };
 
@@ -339,31 +707,46 @@ window.gradeOne = async (idx) => {
       userAnswer: $('ans-' + idx).value.trim(), evidenceChunkId: q.evidenceChunkId, jumpUrl: q.jumpUrl
     })
   })).json();
-  const badge = r.passed ? '<span class="badge b-ok">通过 ' + r.score + '分</span>' : '<span class="badge b-bad">未通过 ' + r.score + '分（已记入薄弱点本）</span>';
-  box.innerHTML = `${badge} ${escapeHtml(r.feedback)} <a class="jump" target="_blank" href="${q.jumpUrl}">回看原片段</a>`;
+  const badge = r.passed ? `<span class="badge b-ok">通过 · ${r.score}分</span>` : `<span class="badge b-bad">未通过 · ${r.score}分（已沉淀至薄弱点本）</span>`;
+  box.innerHTML = `${badge} <span style="margin-left:4px;color:var(--ink-2);">${escapeHtml(r.feedback)}</span>`;
   loadWeaknesses();
 };
 
 async function loadWeaknesses() {
-  const list = await (await fetch('/api/weaknesses?bvid=' + encodeURIComponent(bvid()) + '&status=active')).json();
-  if (!list.length) { $('weaknessList').textContent = '当前没有待攻克的薄弱点！'; return; }
-  $('weaknessList').innerHTML = list.map(w => `
-    <div class="item">
-      <span class="badge b-bad">错 ${w.wrongCount} 次</span> <b>${escapeHtml(w.topic)}</b><br/>
-      <div>${escapeHtml(w.question)}</div>
-      <div class="sub">得分要点：${escapeHtml(w.expectedPoints)}</div>
-      <div style="margin-top:6px;">
-        ${w.jumpUrl ? `<a class="jump" target="_blank" href="${w.jumpUrl}">回跳 B 站原秒数</a>` : ''}
-        <button class="btn sec" style="padding:4px 10px;margin:4px 0 0 6px;font-size:12px;" onclick="resolveWeak(${w.id})">标记已掌握</button>
-      </div>
-    </div>`).join('');
+  try {
+    const list = await (await fetch('/api/weaknesses?bvid=' + encodeURIComponent(bvid()) + '&status=active')).json();
+    const badge = $('weakBadge');
+    badge.textContent = list.length;
+    badge.classList.toggle('show', list.length > 0);
+    if (!list.length) {
+      $('weaknessList').innerHTML = '<div class="log-box">当前没有待攻克的薄弱点，做完左侧自测后答错题目会自动沉淀到这里。</div>';
+      return;
+    }
+    $('weaknessList').innerHTML = list.map(w => `
+      <div class="list-item">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <div><span class="badge b-bad">错 ${w.wrongCount} 次</span> <strong>${escapeHtml(w.topic)}</strong></div>
+          <button class="btn btn-ghost btn-sm" onclick="resolveWeak(${w.id})">标记已掌握 ✓</button>
+        </div>
+        <div style="margin-top:5px;">${escapeHtml(w.question)}</div>
+        <div style="font-size:12px;color:var(--ink-3);margin-top:3px;">得分要点：${escapeHtml(w.expectedPoints)}</div>
+        ${w.jumpUrl ? `<div style="margin-top:7px;"><a class="jump" target="_blank" href="${w.jumpUrl}">回跳 B 站原秒数 ↗</a></div>` : ''}
+      </div>`).join('');
+  } catch (e) { /* ignore */ }
 }
 window.resolveWeak = async (id) => { await fetch('/api/weaknesses/' + id + '/resolve', { method: 'POST' }); loadWeaknesses(); };
 $('btnRefreshWeak').onclick = loadWeaknesses;
+loadWeaknesses();
 
 function fmtSec(sec) { return `${Math.floor(sec/60)}:${String(Math.floor(sec%60)).padStart(2,'0')}`; }
+function fmtDur(sec) { const s = Math.round(sec || 0); return s >= 60 ? `${Math.floor(s/60)}分${s%60}秒` : `${s}秒`; }
 function escapeHtml(s) { return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function renderLiteMd(s) { return escapeHtml(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code style="background:#1e293b;padding:1px 5px;border-radius:4px;">$1</code>'); }
+function renderLiteMd(s) {
+  return escapeHtml(s)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code class="inline">$1</code>')
+    .replace(/\n/g, '<br/>');
+}
 </script>
 </body>
 </html>
