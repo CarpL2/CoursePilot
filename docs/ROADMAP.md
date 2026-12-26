@@ -11,8 +11,8 @@
 | **Phase 1** | 存储与词法检索底座（Java） | Spring Boot 3 骨架、SRT/Whisper 解析、术语纠偏、父子时间片、SQLite FTS5 + Web API | ✅ 已完成 |
 | **Phase 2** | 薄 Agent Runtime 与核心工作流 | Python 摄取调度、自研薄 LLM Runtime、`CitationValidator`、以题定位与考纲对齐 | ✅ 已完成 |
 | **Phase 3** | 混合检索（Hybrid）与离线评测 | Embedding 向量 + RRF 融合 + 降级、15 条评测集、3 组消融对比报告 | ✅ 已完成 |
-| **Phase 4** | 本地 Web UI 与学习闭环 | 轻量前端界面（导入/考纲对齐/问答一键跳秒）、错题自测与薄弱点记忆 | ⏳ 下一步 |
-| **Phase 5** | 视觉补盲与扩展适配（V2/V3） | 480p 稳定帧去抖 + pHash 去重 + OCR/VLM、浏览器插件推送适配、PG/MySQL 存储扩展 | ⏳ 规划中 |
+| **Phase 4** | 本地 Web UI 与学习闭环 | 轻量前端界面（导入/考纲对齐/问答一键跳秒）、错题自测与薄弱点记忆 | ✅ 已完成 |
+| **Phase 5** | 视觉补盲与扩展适配（V2/V3） | 480p 稳定帧去抖 + pHash 去重 + OCR/VLM、浏览器插件推送适配、PG/MySQL 存储扩展 | ⏳ 下一步 |
 
 ---
 
