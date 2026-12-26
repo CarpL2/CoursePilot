@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -96,6 +97,22 @@ public class StudyController {
                 req.srtContent(),
                 polisher,
                 polish
+        );
+    }
+
+    @PostMapping(value = "/ingest/srt-file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public IngestResult ingestSrtFile(
+            @RequestParam("bvid") String bvid,
+            @RequestParam(value = "courseTitle", defaultValue = "B站课程") String courseTitle,
+            @RequestParam(value = "partIndex", defaultValue = "1") int partIndex,
+            @RequestParam(value = "videoTitle", defaultValue = "P1") String videoTitle,
+            @RequestParam(value = "usePolish", defaultValue = "true") boolean usePolish,
+            @RequestParam("file") MultipartFile file
+    ) throws IOException {
+        String srtContent = new String(file.getBytes(), StandardCharsets.UTF_8);
+        TerminologyPolisher polisher = usePolish ? indexService.loadDefaultPolisher() : TerminologyPolisher.empty();
+        return indexService.ingestSrtText(
+                bvid, courseTitle, Math.max(1, partIndex), videoTitle, "bili_ai", srtContent, polisher, usePolish
         );
     }
 

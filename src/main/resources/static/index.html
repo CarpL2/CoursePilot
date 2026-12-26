@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BiliStudy · 期末/课程 B 站学习 Agent</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 18px 48px; }
+    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; border-bottom:1px solid var(--line); padding-bottom:14px; }
+    header h1 { margin:0; font-size:22px; }
+    header span { color:var(--muted); font-size:13px; }
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+    .card h2 { margin:0 0 12px; font-size:16px; color:#f8fafc; }
+    label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
+    input[type="text"], input[type="number"], textarea { width:100%; background:#0b1220; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; }
+    textarea { min-height:92px; resize:vertical; font-family:inherit; }
+    .row { display:flex; gap:8px; align-items:center; }
+    .row > * { flex:1; }
+    button { margin-top:10px; background:var(--accent); color:#082f49; border:none; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; font-size:13px; }
+    button:hover { filter:brightness(1.08); }
+    button:disabled { opacity:0.5; cursor:wait; }
+    .out { margin-top:12px; background:#0b1220; border:1px solid var(--line); border-radius:8px; padding:12px; font-size:13px; white-space:pre-wrap; max-height:360px; overflow:auto; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; margin-right:6px; }
+    .ok { background:rgba(34,197,94,.18); color:var(--ok); }
+    .warn { background:rgba(245,158,11,.18); color:var(--warn); }
+    .bad { background:rgba(239,68,68,.18); color:var(--bad); }
+    a.jump { display:inline-block; margin:4px 6px 0 0; padding:4px 10px; background:#0c4a6e; color:#bae6fd; border-radius:6px; text-decoration:none; font-size:12px; }
+    a.jump:hover { background:#0369a1; }
+    .item { border-top:1px solid var(--line); padding:8px 0; }
+    .item:first-child { border-top:none; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>BiliStudy · 本地学习 Agent 控制台</h1>
+      <span>Spring Boot 3 + SQLite FTS5 + 自研薄 AgentRuntime + 确定性引用校验</span>
+    </div>
+    <span id="healthStatus">检查服务中...</span>
+  </header>
+
+  <div class="grid">
+    <!-- 1. 导入字幕 -->
+    <section class="card">
+      <h2>1. 导入课程字幕（.srt）</h2>
+      <div class="row">
+        <div><label>BV 号</label><input id="bvid" type="text" value="BV1vcSczNEGb" /></div>
+        <div><label>分 P 序号</label><input id="partIndex" type="number" value="1" min="1" /></div>
+      </div>
+      <div class="row">
+        <div><label>课程标题</label><input id="courseTitle" type="text" value="从 Vibe Coding 到 SDD" /></div>
+        <div><label>分 P 标题</label><input id="videoTitle" type="text" value="P1 Vibe Coding 与 SDD" /></div>
+      </div>
+      <label>选择本地 .srt 字幕文件（如 data/verify_BV1vcSczNEGb_cookie/subs/BV1vcSczNEGb_p1.ai-zh.srt）</label>
+      <input id="srtFile" type="file" accept=".srt,.txt" />
+      <div>
+        <button id="btnIngest">导入并建父子索引（含术语纠偏）</button>
+      </div>
+      <div id="ingestOut" class="out">等待导入字幕...</div>
+    </section>
+
+    <!-- 2. 以题定位到秒 -->
+    <section class="card">
+      <h2>2. 以题定位到秒（DeepSeek + 防幻觉校验）</h2>
+      <label>输入真题或知识点提问（可尝试超纲题验证零幻觉拒答）</label>
+      <textarea id="qaQuery">Vibe Coding 和 SDD 的核心区别是什么？</textarea>
+      <div class="row">
+        <button id="btnQa">提问并定位到秒</button>
+        <button id="btnRefuse" style="background:#475569;color:#f8fafc;">试一道超纲题</button>
+      </div>
+      <div id="qaOut" class="out">等待提问...</div>
+    </section>
+
+    <!-- 3. 考纲导入与砍时长对齐 -->
+    <section class="card" style="grid-column: 1 / -1;">
+      <h2>3. 考纲 / PPT 导入与“砍时长”考点对齐</h2>
+      <div class="grid">
+        <div>
+          <label>方式 A：直接粘贴 Markdown / TXT 考纲</label>
+          <textarea id="sylText"># 期末考纲
+- Vibe Coding 与 SDD：掌握规范驱动编程的核心区别与优势
+- Raft 一致性算法：领导者选举与日志复制</textarea>
+          <button id="btnImportText">导入文本考纲</button>
+        </div>
+        <div>
+          <label>方式 B：上传 PDF 考纲 / PPT 讲义（Apache PDFBox 逐页解析）</label>
+          <input id="sylPdf" type="file" accept=".pdf" />
+          <div style="margin-top:8px;">
+            <button id="btnImportPdf">上传 PDF 考纲</button>
+            <button id="btnAlign" style="background:#22c55e;color:#052e16;margin-left:8px;">执行考点对齐 &amp; 计算砍时长</button>
+          </div>
+        </div>
+      </div>
+      <div id="alignOut" class="out">先导入考纲，再点击“执行考点对齐”。</div>
+    </section>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+fetch('/api/health').then(r => r.json()).then(d => {
+  $('healthStatus').innerHTML = `<span class="badge ok">在线</span> ${d.service}`;
+}).catch(() => {
+  $('healthStatus').innerHTML = `<span class="badge bad">离线</span>`;
+});
+
+$('btnIngest').onclick = async () => {
+  const file = $('srtFile').files[0];
+  if (!file) { $('ingestOut').textContent = '请先选择一个 .srt 字幕文件。'; return; }
+  const fd = new FormData();
+  fd.append('bvid', $('bvid').value.trim());
+  fd.append('courseTitle', $('courseTitle').value.trim());
+  fd.append('partIndex', $('partIndex').value);
+  fd.append('videoTitle', $('videoTitle').value.trim());
+  fd.append('usePolish', 'true');
+  fd.append('file', file);
+  $('btnIngest').disabled = true;
+  try {
+    const res = await fetch('/api/ingest/srt-file', { method: 'POST', body: fd });
+    const data = await res.json();
+    $('ingestOut').textContent = `导入成功！\n原始字幕段: ${data.rawSegmentCount} | Parent 章节: ${data.parentCount} | Child 检索片: ${data.childCount}\n术语纠偏统计: ${JSON.stringify(data.polishReplacements)}`;
+  } catch (e) {
+    $('ingestOut').textContent = '导入失败: ' + e;
+  } finally { $('btnIngest').disabled = false; }
+};
+
+async function runQa(query) {
+  $('btnQa').disabled = true;
+  $('qaOut').textContent = '正在检索证据并调用 DeepSeek...';
+  try {
+    const res = await fetch('/api/qa', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, bvid: $('bvid').value.trim(), topK: 3 })
+    });
+    const d = await res.json();
+    const badges = [
+      d.citationValid ? '<span class="badge ok">引用校验 100% 合法</span>' : '<span class="badge bad">拦截越界引用</span>',
+      d.refused ? '<span class="badge warn">已确定性拒答</span>' : '',
+      d.degraded ? '<span class="badge warn">降级纯检索</span>' : '',
+      `<span class="badge" style="background:#334155;color:#cbd5e1;">${d.latencyMs}ms | in:${d.tokensIn} out:${d.tokensOut}</span>`
+    ].join('');
+    const links = (d.citations || []).map(c =>
+      `<a class="jump" target="_blank" href="${c.jumpUrl}">[${c.id}] 跳转 P${c.partIndex} ${Math.floor(c.startSec/60)}:${String(Math.floor(c.startSec%60)).padStart(2,'0')}</a>`
+    ).join('');
+    $('qaOut').innerHTML = `<div style="margin-bottom:8px;">${badges}</div><div>${escapeHtml(d.answer)}</div><div style="margin-top:8px;">${links}</div>`;
+  } catch (e) {
+    $('qaOut').textContent = '请求失败: ' + e;
+  } finally { $('btnQa').disabled = false; }
+}
+
+$('btnQa').onclick = () => runQa($('qaQuery').value.trim());
+$('btnRefuse').onclick = () => { $('qaQuery').value = '量子纠缠的贝尔不等式如何推导？'; runQa($('qaQuery').value); };
+
+$('btnImportText').onclick = async () => {
+  const res = await fetch('/api/syllabus/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      bvid: $('bvid').value.trim(),
+      courseTitle: $('courseTitle').value.trim(),
+      sourceFile: 'manual.md',
+      content: $('sylText').value
+    })
+  });
+  const items = await res.json();
+  $('alignOut').textContent = `已导入 ${items.length} 条考点，请点击“执行考点对齐 & 计算砍时长”。`;
+};
+
+$('btnImportPdf').onclick = async () => {
+  const file = $('sylPdf').files[0];
+  if (!file) { $('alignOut').textContent = '请先选择一个 PDF 文件。'; return; }
+  const fd = new FormData();
+  fd.append('bvid', $('bvid').value.trim());
+  fd.append('courseTitle', $('courseTitle').value.trim());
+  fd.append('file', file);
+  const res = await fetch('/api/syllabus/import-pdf', { method: 'POST', body: fd });
+  const items = await res.json();
+  $('alignOut').textContent = `PDF 解析完成，共导入 ${items.length} 条考点，请点击“执行考点对齐”。`;
+};
+
+$('btnAlign').onclick = async () => {
+  $('btnAlign').disabled = true;
+  $('alignOut').textContent = '正在逐考点检索并调用 DeepSeek 判定...';
+  try {
+    const res = await fetch('/api/syllabus/align', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bvid: $('bvid').value.trim() })
+    });
+    const r = await res.json();
+    const header = `<div style="margin-bottom:10px;"><span class="badge ok">必看 ${r.mustWatchCount}</span><span class="badge warn">选看 ${r.optionalCount}</span><span class="badge bad">未覆盖 ${r.notCoveredCount}</span> 课程总时长 <b>${r.courseTotalDurationSec}s</b> → 必看 <b>${r.mustWatchDurationSec}s</b>（预计节省 <b>${r.savedPercent}%</b>）</div>`;
+    const rows = (r.items || []).map(it => {
+      const cls = it.verdict === 'must_watch' ? 'ok' : (it.verdict === 'optional' ? 'warn' : 'bad');
+      const jump = it.matchedEvidence ? `<a class="jump" target="_blank" href="${it.matchedEvidence.jumpUrl}">直达 P${it.matchedEvidence.partIndex} ${Math.floor(it.matchedEvidence.startSec/60)}:${String(Math.floor(it.matchedEvidence.startSec%60)).padStart(2,'0')}</a>` : '';
+      return `<div class="item"><span class="badge ${cls}">${it.verdict}</span> <b>${escapeHtml(it.topic)}</b>（${escapeHtml(it.pageRef || '')}）<br/><span style="color:#94a3b8;">${escapeHtml(it.reason)}</span> ${jump}</div>`;
+    }).join('');
+    $('alignOut').innerHTML = header + rows;
+  } catch (e) {
+    $('alignOut').textContent = '对齐失败: ' + e;
+  } finally { $('btnAlign').disabled = false; }
+};
+
+function escapeHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+</script>
+</body>
+</html>
