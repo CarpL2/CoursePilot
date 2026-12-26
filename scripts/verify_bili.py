@@ -42,7 +42,7 @@ def build_cookie_args(browser: str | None, cookies_file: str | None) -> list[str
 def inspect_metadata(
     yt_dlp: str, url: str, cookie_args: list[str], proxy_args: list[str], out_dir: Path
 ) -> dict:
-    cmd = [yt_dlp, "--dump-single-json", "--no-warnings", *proxy_args, *cookie_args, url]
+    cmd = [yt_dlp, "--dump-single-json", "--flat-playlist", "--no-warnings", *proxy_args, *cookie_args, url]
     proc = run_cmd(cmd)
     info = json.loads(proc.stdout)
 
