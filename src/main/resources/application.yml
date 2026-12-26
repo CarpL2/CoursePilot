@@ -17,3 +17,10 @@ bilistudy:
     timeout-sec: 45
     max-retries: 1
     max-context-chars: 12000
+  embedding:
+    base-url: ${BILISTUDY_EMBED_BASE_URL:https://api.siliconflow.cn/v1}
+    api-key: ${BILISTUDY_EMBED_API_KEY:}
+    model: ${BILISTUDY_EMBED_MODEL:BAAI/bge-m3}
+    timeout-sec: 20
+    min-cosine-similarity: 0.20
+    rrf-k: 60

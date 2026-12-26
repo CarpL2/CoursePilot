@@ -17,6 +17,24 @@ public interface StudyRepository {
     record ReplaceCounts(int parentCount, int childCount) {
     }
 
+    record ChunkVectorRow(
+            long chunkId,
+            String bvid,
+            String courseTitle,
+            int partIndex,
+            String videoTitle,
+            double startSec,
+            double endSec,
+            String childText,
+            String childRawText,
+            String parentText,
+            float[] vector
+    ) {
+    }
+
+    record ChildChunkRecord(long chunkId, String rawText, String polishedText) {
+    }
+
     long upsertCourse(String bvid, String title, double totalDuration);
 
     Optional<Long> findCourseIdByBvid(String bvid);
@@ -28,6 +46,12 @@ public interface StudyRepository {
     ReplaceCounts replaceVideoChunks(long videoId, List<Chunk> parents, List<Chunk> children, boolean usePolishedForFts);
 
     List<SearchHit> searchBm25(String query, int topK, String bvid);
+
+    List<ChildChunkRecord> listChildChunksForVideo(long videoId);
+
+    void saveChunkEmbedding(long chunkId, String model, float[] vector);
+
+    List<ChunkVectorRow> loadChildEmbeddings(String bvid);
 
     List<SyllabusItem> replaceSyllabusItems(long courseId, String sourceFile, List<SyllabusItem> items);
 

@@ -5,6 +5,7 @@ import com.bilistudy.model.AlignmentRecord;
 import com.bilistudy.model.Chunk;
 import com.bilistudy.model.SearchHit;
 import com.bilistudy.model.SyllabusItem;
+import com.bilistudy.retrieval.FloatVectorCodec;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
@@ -97,6 +98,14 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
                     video_id UNINDEXED,
                     tokenized_text,
                     tokenize='unicode61'
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS chunk_embeddings (
+                    chunk_id INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
+                    model TEXT NOT NULL,
+                    dim INTEGER NOT NULL,
+                    vector_blob BLOB NOT NULL
                 )
                 """,
                 """
@@ -448,6 +457,102 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
         List<Long> hitIds = hits.stream().map(SearchHit::chunkId).toList();
         logTrace("bm25_search", query, hitIds, false, true, latencyMs);
         return hits;
+    }
+
+    @Override
+    public synchronized List<ChildChunkRecord> listChildChunksForVideo(long videoId) {
+        String sql = "SELECT id, raw_text, polished_text FROM chunks WHERE video_id = ? AND role = 'child' ORDER BY id ASC";
+        List<ChildChunkRecord> list = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, videoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(new ChildChunkRecord(
+                            rs.getLong("id"),
+                            rs.getString("raw_text"),
+                            rs.getString("polished_text")
+                    ));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to list child chunks for video " + videoId, e);
+        }
+        return list;
+    }
+
+    @Override
+    public synchronized void saveChunkEmbedding(long chunkId, String model, float[] vector) {
+        String sql = """
+                INSERT INTO chunk_embeddings (chunk_id, model, dim, vector_blob)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(chunk_id) DO UPDATE SET
+                    model = excluded.model,
+                    dim = excluded.dim,
+                    vector_blob = excluded.vector_blob
+                """;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, chunkId);
+            ps.setString(2, model);
+            ps.setInt(3, vector.length);
+            ps.setBytes(4, FloatVectorCodec.toBytes(vector));
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to save embedding for chunk " + chunkId, e);
+        }
+    }
+
+    @Override
+    public synchronized List<ChunkVectorRow> loadChildEmbeddings(String bvid) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT
+                    c.id AS chunk_id,
+                    co.bvid AS bvid,
+                    co.title AS course_title,
+                    v.part_index AS part_index,
+                    v.title AS video_title,
+                    c.start_sec AS start_sec,
+                    c.end_sec AS end_sec,
+                    c.polished_text AS child_text,
+                    c.raw_text AS child_raw_text,
+                    COALESCE(p.polished_text, c.polished_text) AS parent_text,
+                    e.vector_blob AS vector_blob
+                FROM chunk_embeddings e
+                JOIN chunks c ON c.id = e.chunk_id
+                LEFT JOIN chunks p ON p.id = c.parent_id
+                JOIN videos v ON v.id = c.video_id
+                JOIN courses co ON co.id = v.course_id
+                WHERE c.role = 'child'
+                """);
+        boolean filter = bvid != null && !bvid.isBlank();
+        if (filter) {
+            sql.append(" AND co.bvid = ?");
+        }
+        List<ChunkVectorRow> rows = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            if (filter) {
+                ps.setString(1, bvid);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    rows.add(new ChunkVectorRow(
+                            rs.getLong("chunk_id"),
+                            rs.getString("bvid"),
+                            rs.getString("course_title"),
+                            rs.getInt("part_index"),
+                            rs.getString("video_title"),
+                            rs.getDouble("start_sec"),
+                            rs.getDouble("end_sec"),
+                            rs.getString("child_text"),
+                            rs.getString("child_raw_text"),
+                            rs.getString("parent_text"),
+                            FloatVectorCodec.fromBytes(rs.getBytes("vector_blob"))
+                    ));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to load child embeddings", e);
+        }
+        return rows;
     }
 
     @Override
