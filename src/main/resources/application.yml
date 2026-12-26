@@ -1,0 +1,12 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: bili-study-agent
+
+bilistudy:
+  db-path: data/bilistudy.db
+  child-window-sec: 45.0
+  parent-window-sec: 300.0
+  default-glossary-path: eval/glossary_sdd.json
