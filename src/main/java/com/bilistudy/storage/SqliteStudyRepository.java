@@ -5,6 +5,7 @@ import com.bilistudy.model.AlignmentRecord;
 import com.bilistudy.model.Chunk;
 import com.bilistudy.model.SearchHit;
 import com.bilistudy.model.SyllabusItem;
+import com.bilistudy.model.WeaknessRecord;
 import com.bilistudy.retrieval.FloatVectorCodec;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -137,6 +138,23 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
                     updated_at TEXT DEFAULT (datetime('now'))
                 )
                 """,
+                """
+                CREATE TABLE IF NOT EXISTS weakness_memory (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+                    topic TEXT NOT NULL,
+                    question TEXT NOT NULL,
+                    user_answer TEXT DEFAULT '',
+                    expected_points TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'resolved')),
+                    wrong_count INTEGER NOT NULL DEFAULT 1,
+                    evidence_chunk_id INTEGER REFERENCES chunks(id) ON DELETE SET NULL,
+                    jump_url TEXT DEFAULT '',
+                    created_at TEXT DEFAULT (datetime('now')),
+                    updated_at TEXT DEFAULT (datetime('now'))
+                )
+                """,
+                "CREATE INDEX IF NOT EXISTS idx_weakness_course_status ON weakness_memory(course_id, status)",
                 """
                 CREATE TABLE IF NOT EXISTS agent_traces (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -800,6 +818,147 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to load glossary for course " + courseId, e);
         }
+    }
+
+    @Override
+    public synchronized WeaknessRecord recordWeakness(
+            long courseId,
+            String topic,
+            String question,
+            String userAnswer,
+            String expectedPoints,
+            Long evidenceChunkId,
+            String jumpUrl
+    ) {
+        String findSql = "SELECT id, wrong_count FROM weakness_memory WHERE course_id = ? AND topic = ? AND question = ? LIMIT 1";
+        try (PreparedStatement find = conn.prepareStatement(findSql)) {
+            find.setLong(1, courseId);
+            find.setString(2, topic);
+            find.setString(3, question);
+            try (ResultSet rs = find.executeQuery()) {
+                if (rs.next()) {
+                    long existingId = rs.getLong("id");
+                    String updSql = """
+                            UPDATE weakness_memory
+                            SET user_answer = ?, expected_points = ?, status = 'active',
+                                wrong_count = wrong_count + 1, evidence_chunk_id = COALESCE(?, evidence_chunk_id),
+                                jump_url = CASE WHEN ? != '' THEN ? ELSE jump_url END,
+                                updated_at = datetime('now')
+                            WHERE id = ?
+                            """;
+                    try (PreparedStatement upd = conn.prepareStatement(updSql)) {
+                        upd.setString(1, userAnswer == null ? "" : userAnswer);
+                        upd.setString(2, expectedPoints);
+                        if (evidenceChunkId != null) {
+                            upd.setLong(3, evidenceChunkId);
+                        } else {
+                            upd.setNull(3, Types.INTEGER);
+                        }
+                        String url = jumpUrl == null ? "" : jumpUrl;
+                        upd.setString(4, url);
+                        upd.setString(5, url);
+                        upd.setLong(6, existingId);
+                        upd.executeUpdate();
+                    }
+                    return loadWeaknessById(existingId);
+                }
+            }
+
+            String insSql = """
+                    INSERT INTO weakness_memory (course_id, topic, question, user_answer, expected_points, status, wrong_count, evidence_chunk_id, jump_url)
+                    VALUES (?, ?, ?, ?, ?, 'active', 1, ?, ?)
+                    """;
+            try (PreparedStatement ins = conn.prepareStatement(insSql)) {
+                ins.setLong(1, courseId);
+                ins.setString(2, topic);
+                ins.setString(3, question);
+                ins.setString(4, userAnswer == null ? "" : userAnswer);
+                ins.setString(5, expectedPoints);
+                if (evidenceChunkId != null) {
+                    ins.setLong(6, evidenceChunkId);
+                } else {
+                    ins.setNull(6, Types.INTEGER);
+                }
+                ins.setString(7, jumpUrl == null ? "" : jumpUrl);
+                ins.executeUpdate();
+            }
+            return loadWeaknessById(lastInsertRowId());
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to record weakness memory", e);
+        }
+    }
+
+    @Override
+    public synchronized List<WeaknessRecord> listWeaknesses(long courseId, String status) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT id, course_id, topic, question, user_answer, expected_points, status, wrong_count, evidence_chunk_id, jump_url, updated_at
+                FROM weakness_memory
+                WHERE course_id = ?
+                """);
+        boolean filterStatus = status != null && !status.isBlank() && !"all".equalsIgnoreCase(status);
+        if (filterStatus) {
+            sql.append(" AND status = ?");
+        }
+        sql.append(" ORDER BY wrong_count DESC, updated_at DESC");
+
+        List<WeaknessRecord> list = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            ps.setLong(1, courseId);
+            if (filterStatus) {
+                ps.setString(2, status.toLowerCase(Locale.ROOT));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapWeakness(rs));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to list weaknesses", e);
+        }
+        return list;
+    }
+
+    @Override
+    public synchronized boolean updateWeaknessStatus(long weaknessId, String status) {
+        String sql = "UPDATE weakness_memory SET status = ?, updated_at = datetime('now') WHERE id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, status);
+            ps.setLong(2, weaknessId);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to update weakness status", e);
+        }
+    }
+
+    private WeaknessRecord loadWeaknessById(long id) throws SQLException {
+        String sql = "SELECT id, course_id, topic, question, user_answer, expected_points, status, wrong_count, evidence_chunk_id, jump_url, updated_at FROM weakness_memory WHERE id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapWeakness(rs);
+                }
+                throw new SQLException("Weakness record not found: " + id);
+            }
+        }
+    }
+
+    private static WeaknessRecord mapWeakness(ResultSet rs) throws SQLException {
+        long rawChunk = rs.getLong("evidence_chunk_id");
+        Long chunkId = rs.wasNull() ? null : rawChunk;
+        return new WeaknessRecord(
+                rs.getLong("id"),
+                rs.getLong("course_id"),
+                rs.getString("topic"),
+                rs.getString("question"),
+                rs.getString("user_answer"),
+                rs.getString("expected_points"),
+                rs.getString("status"),
+                rs.getInt("wrong_count"),
+                chunkId,
+                rs.getString("jump_url"),
+                rs.getString("updated_at")
+        );
     }
 
     @Override

@@ -4,6 +4,7 @@ import com.bilistudy.model.AlignmentRecord;
 import com.bilistudy.model.Chunk;
 import com.bilistudy.model.SearchHit;
 import com.bilistudy.model.SyllabusItem;
+import com.bilistudy.model.WeaknessRecord;
 
 import java.util.List;
 import java.util.Optional;
@@ -78,6 +79,20 @@ public interface StudyRepository {
     void saveCourseGlossary(long courseId, String glossaryJson);
 
     Optional<String> loadCourseGlossary(long courseId);
+
+    WeaknessRecord recordWeakness(
+            long courseId,
+            String topic,
+            String question,
+            String userAnswer,
+            String expectedPoints,
+            Long evidenceChunkId,
+            String jumpUrl
+    );
+
+    List<WeaknessRecord> listWeaknesses(long courseId, String status);
+
+    boolean updateWeaknessStatus(long weaknessId, String status);
 
     void logTrace(String taskType, String query, List<Long> retrievedIds, boolean degraded, boolean citationValid, double latencyMs);
 

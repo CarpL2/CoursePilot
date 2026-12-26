@@ -1,12 +1,14 @@
 package com.bilistudy.web;
 
 import com.bilistudy.agent.GlossaryGeneratorService;
+import com.bilistudy.agent.QuizAndMemoryService;
 import com.bilistudy.agent.StudyQaService;
 import com.bilistudy.agent.SyllabusAlignmentService;
 import com.bilistudy.ingest.TerminologyPolisher;
 import com.bilistudy.model.IngestResult;
 import com.bilistudy.model.SearchHit;
 import com.bilistudy.model.SyllabusItem;
+import com.bilistudy.model.WeaknessRecord;
 import com.bilistudy.service.AsyncIngestService;
 import com.bilistudy.service.StudyIndexService;
 import com.bilistudy.storage.StudyRepository;
@@ -40,6 +42,7 @@ public class StudyController {
     private final SyllabusAlignmentService syllabusAlignmentService;
     private final GlossaryGeneratorService glossaryGeneratorService;
     private final AsyncIngestService asyncIngestService;
+    private final QuizAndMemoryService quizAndMemoryService;
     private final StudyRepository repository;
 
     public StudyController(
@@ -48,6 +51,7 @@ public class StudyController {
             SyllabusAlignmentService syllabusAlignmentService,
             GlossaryGeneratorService glossaryGeneratorService,
             AsyncIngestService asyncIngestService,
+            QuizAndMemoryService quizAndMemoryService,
             StudyRepository repository
     ) {
         this.indexService = indexService;
@@ -55,6 +59,7 @@ public class StudyController {
         this.syllabusAlignmentService = syllabusAlignmentService;
         this.glossaryGeneratorService = glossaryGeneratorService;
         this.asyncIngestService = asyncIngestService;
+        this.quizAndMemoryService = quizAndMemoryService;
         this.repository = repository;
     }
 
@@ -91,6 +96,20 @@ public class StudyController {
     }
 
     public record BiliIngestRequest(String url, String courseTitle) {
+    }
+
+    public record QuizGenerateRequest(String bvid, String topic, Integer count) {
+    }
+
+    public record QuizGradeRequest(
+            String bvid,
+            String topic,
+            String question,
+            String expectedPoints,
+            String userAnswer,
+            Long evidenceChunkId,
+            String jumpUrl
+    ) {
     }
 
     @GetMapping("/health")
@@ -196,5 +215,33 @@ public class StudyController {
                 req.contextHints() == null ? List.of() : req.contextHints()
         );
         return Map.of("status", "ok", "bvid", req.bvid());
+    }
+
+    @PostMapping("/quiz/generate")
+    public QuizAndMemoryService.QuizGenerationResult generateQuiz(@RequestBody QuizGenerateRequest req) {
+        int count = req.count() == null || req.count() <= 0 ? 2 : req.count();
+        return quizAndMemoryService.generateQuiz(req.bvid(), req.topic(), count);
+    }
+
+    @PostMapping("/quiz/grade")
+    public QuizAndMemoryService.GradeResult gradeQuiz(@RequestBody QuizGradeRequest req) {
+        return quizAndMemoryService.gradeAndRecord(
+                req.bvid(), req.topic(), req.question(), req.expectedPoints(),
+                req.userAnswer(), req.evidenceChunkId(), req.jumpUrl()
+        );
+    }
+
+    @GetMapping("/weaknesses")
+    public List<WeaknessRecord> listWeaknesses(
+            @RequestParam("bvid") String bvid,
+            @RequestParam(value = "status", defaultValue = "active") String status
+    ) {
+        return quizAndMemoryService.listWeaknesses(bvid, status);
+    }
+
+    @PostMapping("/weaknesses/{id}/resolve")
+    public Map<String, Object> resolveWeakness(@PathVariable("id") long id) {
+        boolean updated = quizAndMemoryService.markResolved(id);
+        return Map.of("id", id, "resolved", updated);
     }
 }
