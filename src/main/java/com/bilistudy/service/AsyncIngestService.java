@@ -98,13 +98,17 @@ public class AsyncIngestService {
     ) {
         update(jobId, JobState.FETCHING, "正在调用 Python Worker 拉取课程元数据与字幕...", 0);
         try {
+            Path targetOutDir = subtitleDirOverride != null
+                    ? subtitleDirOverride.getParent()
+                    : Path.of("data", "verify_" + bvid);
             PythonIngestWorker.WorkerResult workerRes = worker.fetchBilibiliMetadataAndSubs(
-                    url, cookiesPath, Duration.ofMinutes(4)
+                    url, cookiesPath, targetOutDir, Duration.ofMinutes(4)
             );
             if (!workerRes.isSuccess()) {
+                String tail = summarizeTail(workerRes.output(), 220);
                 String errMsg = workerRes.timedOut()
                         ? "摄取超时"
-                        : "Python Worker 执行失败 (exitCode=" + workerRes.exitCode() + ")";
+                        : "Python Worker 执行失败 (exitCode=" + workerRes.exitCode() + ")" + (tail.isEmpty() ? "" : ": " + tail);
                 update(jobId, JobState.FAILED, errMsg, 0);
                 return;
             }
@@ -189,6 +193,14 @@ public class AsyncIngestService {
         }
         Path p2 = Path.of("cookies.txt");
         return Files.exists(p2) ? p2 : null;
+    }
+
+    private static String summarizeTail(String output, int maxChars) {
+        if (output == null || output.isBlank()) {
+            return "";
+        }
+        String trimmed = output.trim();
+        return trimmed.length() <= maxChars ? trimmed : "..." + trimmed.substring(trimmed.length() - maxChars);
     }
 
     @PreDestroy

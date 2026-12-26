@@ -1,4 +1,4 @@
 experiment,samples,recall_at_5,terminology_recall_at_5,timestamp_accuracy,citation_validity,refusal_accuracy,avg_latency_ms
-Baseline-1 (Vector Only, No Polish),15,0.3750,0.2000,0.3750,1.0000,1.0000,1.97
-Baseline-2 (Hybrid RRF, No Polish),15,0.8750,0.8000,0.6250,1.0000,1.0000,2.04
-MVP-Full (Hybrid RRF + Polish + Validator),15,1.0000,1.0000,0.7500,1.0000,1.0000,1.97
+Baseline-1 (Vector Only, No Polish),15,0.3750,0.2000,0.3750,1.0000,1.0000,2.01
+Baseline-2 (Hybrid RRF, No Polish),15,0.8750,0.8000,0.6250,1.0000,1.0000,2.31
+MVP-Full (Hybrid RRF + Polish + Validator),15,1.0000,1.0000,0.7500,1.0000,1.0000,1.91

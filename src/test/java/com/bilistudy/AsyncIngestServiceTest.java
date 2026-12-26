@@ -37,7 +37,7 @@ class AsyncIngestServiceTest {
 
         PythonIngestWorker stubWorker = new PythonIngestWorker() {
             @Override
-            public WorkerResult fetchBilibiliMetadataAndSubs(String url, Path cookiesPath, Duration timeout) {
+            public WorkerResult fetchBilibiliMetadataAndSubs(String url, Path cookiesPath, Path outDir, Duration timeout) {
                 return new WorkerResult(0, "ok", false);
             }
         };
@@ -76,7 +76,7 @@ class AsyncIngestServiceTest {
         Path dbPath = tempDir.resolve("async_fail.db");
         PythonIngestWorker failingWorker = new PythonIngestWorker() {
             @Override
-            public WorkerResult fetchBilibiliMetadataAndSubs(String url, Path cookiesPath, Duration timeout) {
+            public WorkerResult fetchBilibiliMetadataAndSubs(String url, Path cookiesPath, Path outDir, Duration timeout) {
                 return new WorkerResult(1, "network error", false);
             }
         };

@@ -28,6 +28,10 @@ public class PythonIngestWorker {
     }
 
     public WorkerResult fetchBilibiliMetadataAndSubs(String url, Path cookiesPath, Duration timeout) {
+        return fetchBilibiliMetadataAndSubs(url, cookiesPath, null, timeout);
+    }
+
+    public WorkerResult fetchBilibiliMetadataAndSubs(String url, Path cookiesPath, Path outDir, Duration timeout) {
         Path pythonExe = resolvePythonExecutable();
         List<String> cmd = new ArrayList<>();
         cmd.add(pythonExe.toString());
@@ -37,11 +41,17 @@ public class PythonIngestWorker {
             cmd.add("--cookies");
             cmd.add(cookiesPath.toString());
         }
+        if (outDir != null) {
+            cmd.add("--out");
+            cmd.add(outDir.toString());
+        }
         return execute(cmd, timeout != null ? timeout : Duration.ofMinutes(3));
     }
 
     public WorkerResult execute(List<String> command, Duration timeout) {
         ProcessBuilder pb = new ProcessBuilder(command);
+        pb.environment().put("PYTHONUTF8", "1");
+        pb.environment().put("PYTHONIOENCODING", "utf-8");
         pb.redirectErrorStream(true);
         try {
             Process proc = pb.start();
