@@ -40,9 +40,9 @@ def build_cookie_args(browser: str | None, cookies_file: str | None) -> list[str
 
 
 def inspect_metadata(
-    yt_dlp: str, url: str, cookie_args: list[str], out_dir: Path
+    yt_dlp: str, url: str, cookie_args: list[str], proxy_args: list[str], out_dir: Path
 ) -> dict:
-    cmd = [yt_dlp, "--dump-single-json", "--no-warnings", *cookie_args, url]
+    cmd = [yt_dlp, "--dump-single-json", "--no-warnings", *proxy_args, *cookie_args, url]
     proc = run_cmd(cmd)
     info = json.loads(proc.stdout)
 
@@ -72,7 +72,7 @@ def inspect_metadata(
 
 
 def download_subtitles(
-    yt_dlp: str, url: str, cookie_args: list[str], out_dir: Path
+    yt_dlp: str, url: str, cookie_args: list[str], proxy_args: list[str], out_dir: Path
 ) -> list[Path]:
     sub_dir = out_dir / "subs"
     sub_dir.mkdir(parents=True, exist_ok=True)
@@ -86,6 +86,7 @@ def download_subtitles(
         "--sub-format",
         "srt/vtt/best",
         "--no-playlist",
+        *proxy_args,
         *cookie_args,
         "-o",
         str(sub_dir / "%(id)s.%(ext)s"),
@@ -172,6 +173,7 @@ def main() -> None:
     parser.add_argument("--scene-threshold", type=float, default=0.25, help="ffmpeg 场景变化阈值（默认 0.25）")
     parser.add_argument("--max-duration", type=int, default=300, help="抽帧验证最多下载前 N 秒（默认 300s，0 表示全片）")
     parser.add_argument("--out", default="data/verify", help="输出目录")
+    parser.add_argument("--use-proxy", action="store_true", help="强制走系统代理（默认对 bilibili.com 直连）")
     args = parser.parse_args()
 
     out_dir = Path(args.out)
@@ -180,9 +182,10 @@ def main() -> None:
     venv_ytdlp = Path(sys.executable).parent / "yt-dlp.exe"
     yt_dlp = str(venv_ytdlp) if venv_ytdlp.exists() else "yt-dlp"
     cookie_args = build_cookie_args(args.browser, args.cookies)
+    proxy_args = [] if args.use_proxy else ["--proxy", ""]
 
-    inspect_metadata(yt_dlp, args.url, cookie_args, out_dir)
-    download_subtitles(yt_dlp, args.url, cookie_args, out_dir)
+    inspect_metadata(yt_dlp, args.url, cookie_args, proxy_args, out_dir)
+    download_subtitles(yt_dlp, args.url, cookie_args, proxy_args, out_dir)
 
     if args.extract_slides:
         max_dur = args.max_duration if args.max_duration > 0 else None
