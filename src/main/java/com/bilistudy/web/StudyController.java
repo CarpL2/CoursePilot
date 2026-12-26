@@ -1,31 +1,48 @@
 package com.bilistudy.web;
 
+import com.bilistudy.agent.GlossaryGeneratorService;
+import com.bilistudy.agent.StudyQaService;
+import com.bilistudy.agent.SyllabusAlignmentService;
 import com.bilistudy.ingest.TerminologyPolisher;
 import com.bilistudy.model.IngestResult;
 import com.bilistudy.model.SearchHit;
+import com.bilistudy.model.SyllabusItem;
 import com.bilistudy.service.StudyIndexService;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 本地 Web API 入口（同时兼容前端页面上传与未来浏览器插件直接推送字幕）。
+ * 本地 Web API 入口（同时兼容前端页面上传、考纲 PDF 导入与未来浏览器插件直接推送字幕）。
  */
 @RestController
 @RequestMapping("/api")
 public class StudyController {
 
     private final StudyIndexService indexService;
+    private final StudyQaService qaService;
+    private final SyllabusAlignmentService syllabusAlignmentService;
+    private final GlossaryGeneratorService glossaryGeneratorService;
 
-    public StudyController(StudyIndexService indexService) {
+    public StudyController(
+            StudyIndexService indexService,
+            StudyQaService qaService,
+            SyllabusAlignmentService syllabusAlignmentService,
+            GlossaryGeneratorService glossaryGeneratorService
+    ) {
         this.indexService = indexService;
+        this.qaService = qaService;
+        this.syllabusAlignmentService = syllabusAlignmentService;
+        this.glossaryGeneratorService = glossaryGeneratorService;
     }
 
     public record IngestSrtRequest(
@@ -37,6 +54,27 @@ public class StudyController {
             String srtContent,
             Boolean usePolish
     ) {
+    }
+
+    public record QaRequest(
+            String query,
+            String bvid,
+            Integer topK
+    ) {
+    }
+
+    public record SyllabusImportTextRequest(
+            String bvid,
+            String courseTitle,
+            String sourceFile,
+            String content
+    ) {
+    }
+
+    public record AlignRequest(String bvid) {
+    }
+
+    public record GlossaryGenerateRequest(String bvid, List<String> contextHints) {
     }
 
     @GetMapping("/health")
@@ -68,5 +106,41 @@ public class StudyController {
             @RequestParam(value = "bvid", required = false) String bvid
     ) {
         return indexService.search(query, topK, bvid);
+    }
+
+    @PostMapping("/qa")
+    public StudyQaService.QaResponse qa(@RequestBody QaRequest req) {
+        int k = req.topK() == null || req.topK() <= 0 ? 5 : req.topK();
+        return qaService.answer(req.query(), req.bvid(), k);
+    }
+
+    @PostMapping("/syllabus/import")
+    public List<SyllabusItem> importSyllabusText(@RequestBody SyllabusImportTextRequest req) {
+        String source = (req.sourceFile() == null || req.sourceFile().isBlank()) ? "syllabus.md" : req.sourceFile();
+        return syllabusAlignmentService.importTextSyllabus(req.bvid(), req.courseTitle(), source, req.content());
+    }
+
+    @PostMapping(value = "/syllabus/import-pdf", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public List<SyllabusItem> importSyllabusPdf(
+            @RequestParam("bvid") String bvid,
+            @RequestParam(value = "courseTitle", required = false) String courseTitle,
+            @RequestParam("file") MultipartFile file
+    ) throws IOException {
+        String filename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "syllabus.pdf";
+        return syllabusAlignmentService.importPdfSyllabus(bvid, courseTitle, filename, file.getBytes());
+    }
+
+    @PostMapping("/syllabus/align")
+    public SyllabusAlignmentService.AlignmentReport alignSyllabus(@RequestBody AlignRequest req) {
+        return syllabusAlignmentService.alignCourse(req.bvid());
+    }
+
+    @PostMapping("/glossary/generate")
+    public Map<String, Object> generateGlossary(@RequestBody GlossaryGenerateRequest req) {
+        glossaryGeneratorService.generateAndCache(
+                req.bvid(),
+                req.contextHints() == null ? List.of() : req.contextHints()
+        );
+        return Map.of("status", "ok", "bvid", req.bvid());
     }
 }
