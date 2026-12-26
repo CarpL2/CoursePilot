@@ -1,9 +1,12 @@
 package com.bilistudy.storage;
 
+import com.bilistudy.model.AlignmentRecord;
 import com.bilistudy.model.Chunk;
 import com.bilistudy.model.SearchHit;
+import com.bilistudy.model.SyllabusItem;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 存储与词法检索抽象接口（端口）。
@@ -16,13 +19,31 @@ public interface StudyRepository {
 
     long upsertCourse(String bvid, String title, double totalDuration);
 
+    Optional<Long> findCourseIdByBvid(String bvid);
+
+    double getCourseTotalDuration(long courseId);
+
     long upsertVideo(long courseId, int partIndex, String title, double duration, String subSource);
 
     ReplaceCounts replaceVideoChunks(long videoId, List<Chunk> parents, List<Chunk> children, boolean usePolishedForFts);
 
     List<SearchHit> searchBm25(String query, int topK, String bvid);
 
+    List<SyllabusItem> replaceSyllabusItems(long courseId, String sourceFile, List<SyllabusItem> items);
+
+    List<SyllabusItem> listSyllabusItems(long courseId);
+
+    void replaceAlignments(long courseId, List<AlignmentRecord> records);
+
+    List<AlignmentRecord> listAlignments(long courseId);
+
+    void saveCourseGlossary(long courseId, String glossaryJson);
+
+    Optional<String> loadCourseGlossary(long courseId);
+
     void logTrace(String taskType, String query, List<Long> retrievedIds, boolean degraded, boolean citationValid, double latencyMs);
+
+    void logTrace(String taskType, String query, List<Long> retrievedIds, boolean degraded, boolean citationValid, double latencyMs, int tokensIn, int tokensOut);
 
     long countChunks();
 

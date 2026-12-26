@@ -1,8 +1,10 @@
 package com.bilistudy.storage;
 
 import com.bilistudy.config.StudyProperties;
+import com.bilistudy.model.AlignmentRecord;
 import com.bilistudy.model.Chunk;
 import com.bilistudy.model.SearchHit;
+import com.bilistudy.model.SyllabusItem;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
@@ -20,6 +22,7 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 /**
  * SQLite 单库存储实现（含 WAL 模式、父子时间片、FTS5 词法索引与全链路 Trace 表）。
@@ -97,6 +100,35 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
                 )
                 """,
                 """
+                CREATE TABLE IF NOT EXISTS syllabus_items (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+                    source_file TEXT NOT NULL,
+                    page_ref TEXT DEFAULT '',
+                    topic TEXT NOT NULL,
+                    detail TEXT NOT NULL
+                )
+                """,
+                "CREATE INDEX IF NOT EXISTS idx_syllabus_course ON syllabus_items(course_id)",
+                """
+                CREATE TABLE IF NOT EXISTS alignments (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    syllabus_item_id INTEGER NOT NULL REFERENCES syllabus_items(id) ON DELETE CASCADE,
+                    chunk_id INTEGER REFERENCES chunks(id) ON DELETE SET NULL,
+                    relevance REAL DEFAULT 0,
+                    verdict TEXT NOT NULL,
+                    reason TEXT DEFAULT ''
+                )
+                """,
+                "CREATE INDEX IF NOT EXISTS idx_alignments_syllabus ON alignments(syllabus_item_id)",
+                """
+                CREATE TABLE IF NOT EXISTS course_glossaries (
+                    course_id INTEGER PRIMARY KEY REFERENCES courses(id) ON DELETE CASCADE,
+                    glossary_json TEXT NOT NULL,
+                    updated_at TEXT DEFAULT (datetime('now'))
+                )
+                """,
+                """
                 CREATE TABLE IF NOT EXISTS agent_traces (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     task_type TEXT NOT NULL,
@@ -105,6 +137,8 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
                     degraded INTEGER DEFAULT 0,
                     citation_valid INTEGER DEFAULT 1,
                     latency_ms REAL DEFAULT 0,
+                    tokens_in INTEGER DEFAULT 0,
+                    tokens_out INTEGER DEFAULT 0,
                     created_at TEXT DEFAULT (datetime('now'))
                 )
                 """
@@ -113,7 +147,20 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
             for (String sql : statements) {
                 stmt.execute(sql);
             }
+            ensureColumnExists(stmt, "agent_traces", "tokens_in", "INTEGER DEFAULT 0");
+            ensureColumnExists(stmt, "agent_traces", "tokens_out", "INTEGER DEFAULT 0");
         }
+    }
+
+    private void ensureColumnExists(Statement stmt, String table, String column, String definition) throws SQLException {
+        try (ResultSet rs = stmt.executeQuery("PRAGMA table_info(" + table + ")")) {
+            while (rs.next()) {
+                if (column.equalsIgnoreCase(rs.getString("name"))) {
+                    return;
+                }
+            }
+        }
+        stmt.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
     }
 
     @Override
@@ -147,6 +194,41 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
             throw new IllegalStateException("Course not found after upsert: " + bvid);
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to query course id for " + bvid, e);
+        }
+    }
+
+    @Override
+    public synchronized Optional<Long> findCourseIdByBvid(String bvid) {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT id FROM courses WHERE bvid = ?")) {
+            ps.setString(1, bvid);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(rs.getLong("id"));
+                }
+                return Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to find course id for " + bvid, e);
+        }
+    }
+
+    @Override
+    public synchronized double getCourseTotalDuration(long courseId) {
+        String sql = """
+                SELECT COALESCE(
+                    NULLIF((SELECT SUM(duration) FROM videos WHERE course_id = ?), 0),
+                    (SELECT total_duration FROM courses WHERE id = ?),
+                    0
+                )
+                """;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, courseId);
+            ps.setLong(2, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getDouble(1) : 0.0;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to compute total duration for course " + courseId, e);
         }
     }
 
@@ -369,6 +451,200 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
     }
 
     @Override
+    public synchronized List<SyllabusItem> replaceSyllabusItems(long courseId, String sourceFile, List<SyllabusItem> items) {
+        boolean prevAutoCommit;
+        try {
+            prevAutoCommit = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to start transaction for syllabus import", e);
+        }
+        try {
+            try (PreparedStatement del = conn.prepareStatement(
+                    "DELETE FROM syllabus_items WHERE course_id = ? AND source_file = ?")) {
+                del.setLong(1, courseId);
+                del.setString(2, sourceFile);
+                del.executeUpdate();
+            }
+            List<SyllabusItem> saved = new ArrayList<>();
+            String ins = """
+                    INSERT INTO syllabus_items (course_id, source_file, page_ref, topic, detail)
+                    VALUES (?, ?, ?, ?, ?)
+                    """;
+            try (PreparedStatement ps = conn.prepareStatement(ins)) {
+                for (SyllabusItem item : items) {
+                    ps.setLong(1, courseId);
+                    ps.setString(2, sourceFile);
+                    ps.setString(3, item.pageRef() == null ? "" : item.pageRef());
+                    ps.setString(4, item.topic());
+                    ps.setString(5, item.detail());
+                    ps.executeUpdate();
+                    long id = lastInsertRowId();
+                    saved.add(new SyllabusItem(id, courseId, sourceFile, item.pageRef(), item.topic(), item.detail()));
+                }
+            }
+            conn.commit();
+            return saved;
+        } catch (SQLException e) {
+            try {
+                conn.rollback();
+            } catch (SQLException rollbackEx) {
+                e.addSuppressed(rollbackEx);
+            }
+            throw new IllegalStateException("Failed to replace syllabus items", e);
+        } finally {
+            try {
+                conn.setAutoCommit(prevAutoCommit);
+            } catch (SQLException ignored) {
+                // ignore
+            }
+        }
+    }
+
+    @Override
+    public synchronized List<SyllabusItem> listSyllabusItems(long courseId) {
+        String sql = "SELECT id, course_id, source_file, page_ref, topic, detail FROM syllabus_items WHERE course_id = ? ORDER BY id ASC";
+        List<SyllabusItem> result = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    result.add(new SyllabusItem(
+                            rs.getLong("id"),
+                            rs.getLong("course_id"),
+                            rs.getString("source_file"),
+                            rs.getString("page_ref"),
+                            rs.getString("topic"),
+                            rs.getString("detail")
+                    ));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to list syllabus items", e);
+        }
+        return result;
+    }
+
+    @Override
+    public synchronized void replaceAlignments(long courseId, List<AlignmentRecord> records) {
+        boolean prevAutoCommit;
+        try {
+            prevAutoCommit = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to start transaction for alignments", e);
+        }
+        try {
+            String delSql = """
+                    DELETE FROM alignments
+                    WHERE syllabus_item_id IN (SELECT id FROM syllabus_items WHERE course_id = ?)
+                    """;
+            try (PreparedStatement del = conn.prepareStatement(delSql)) {
+                del.setLong(1, courseId);
+                del.executeUpdate();
+            }
+            String ins = """
+                    INSERT INTO alignments (syllabus_item_id, chunk_id, relevance, verdict, reason)
+                    VALUES (?, ?, ?, ?, ?)
+                    """;
+            try (PreparedStatement ps = conn.prepareStatement(ins)) {
+                for (AlignmentRecord rec : records) {
+                    ps.setLong(1, rec.syllabusItemId());
+                    if (rec.chunkId() != null) {
+                        ps.setLong(2, rec.chunkId());
+                    } else {
+                        ps.setNull(2, Types.INTEGER);
+                    }
+                    ps.setDouble(3, rec.relevance());
+                    ps.setString(4, rec.verdict());
+                    ps.setString(5, rec.reason() == null ? "" : rec.reason());
+                    ps.executeUpdate();
+                }
+            }
+            conn.commit();
+        } catch (SQLException e) {
+            try {
+                conn.rollback();
+            } catch (SQLException rollbackEx) {
+                e.addSuppressed(rollbackEx);
+            }
+            throw new IllegalStateException("Failed to replace alignments", e);
+        } finally {
+            try {
+                conn.setAutoCommit(prevAutoCommit);
+            } catch (SQLException ignored) {
+                // ignore
+            }
+        }
+    }
+
+    @Override
+    public synchronized List<AlignmentRecord> listAlignments(long courseId) {
+        String sql = """
+                SELECT a.id, a.syllabus_item_id, a.chunk_id, a.relevance, a.verdict, a.reason
+                FROM alignments a
+                JOIN syllabus_items s ON s.id = a.syllabus_item_id
+                WHERE s.course_id = ?
+                ORDER BY a.id ASC
+                """;
+        List<AlignmentRecord> result = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long rawChunkId = rs.getLong("chunk_id");
+                    Long chunkId = rs.wasNull() ? null : rawChunkId;
+                    result.add(new AlignmentRecord(
+                            rs.getLong("id"),
+                            rs.getLong("syllabus_item_id"),
+                            chunkId,
+                            rs.getDouble("relevance"),
+                            rs.getString("verdict"),
+                            rs.getString("reason")
+                    ));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to list alignments", e);
+        }
+        return result;
+    }
+
+    @Override
+    public synchronized void saveCourseGlossary(long courseId, String glossaryJson) {
+        String sql = """
+                INSERT INTO course_glossaries (course_id, glossary_json, updated_at)
+                VALUES (?, ?, datetime('now'))
+                ON CONFLICT(course_id) DO UPDATE SET
+                    glossary_json = excluded.glossary_json,
+                    updated_at = datetime('now')
+                """;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, courseId);
+            ps.setString(2, glossaryJson);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to save glossary for course " + courseId, e);
+        }
+    }
+
+    @Override
+    public synchronized Optional<String> loadCourseGlossary(long courseId) {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT glossary_json FROM course_glossaries WHERE course_id = ?")) {
+            ps.setLong(1, courseId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.ofNullable(rs.getString("glossary_json"));
+                }
+                return Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to load glossary for course " + courseId, e);
+        }
+    }
+
+    @Override
     public synchronized void logTrace(
             String taskType,
             String query,
@@ -377,9 +653,23 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
             boolean citationValid,
             double latencyMs
     ) {
+        logTrace(taskType, query, retrievedIds, degraded, citationValid, latencyMs, 0, 0);
+    }
+
+    @Override
+    public synchronized void logTrace(
+            String taskType,
+            String query,
+            List<Long> retrievedIds,
+            boolean degraded,
+            boolean citationValid,
+            double latencyMs,
+            int tokensIn,
+            int tokensOut
+    ) {
         String sql = """
-                INSERT INTO agent_traces (task_type, query, retrieved_ids, degraded, citation_valid, latency_ms)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO agent_traces (task_type, query, retrieved_ids, degraded, citation_valid, latency_ms, tokens_in, tokens_out)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, taskType);
@@ -388,6 +678,8 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
             ps.setInt(4, degraded ? 1 : 0);
             ps.setInt(5, citationValid ? 1 : 0);
             ps.setDouble(6, Math.round(latencyMs * 100.0) / 100.0);
+            ps.setInt(7, tokensIn);
+            ps.setInt(8, tokensOut);
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to write agent trace", e);
