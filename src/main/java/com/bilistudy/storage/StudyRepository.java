@@ -35,7 +35,19 @@ public interface StudyRepository {
     record ChildChunkRecord(long chunkId, String rawText, String polishedText) {
     }
 
+    record CourseSummary(
+            long id,
+            String bvid,
+            String title,
+            double totalDuration,
+            int videoCount,
+            int chunkCount
+    ) {
+    }
+
     long upsertCourse(String bvid, String title, double totalDuration);
+
+    List<CourseSummary> listCourses();
 
     Optional<Long> findCourseIdByBvid(String bvid);
 

@@ -207,6 +207,38 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
     }
 
     @Override
+    public synchronized List<CourseSummary> listCourses() {
+        String sql = """
+                SELECT
+                    c.id,
+                    c.bvid,
+                    c.title,
+                    COALESCE(NULLIF((SELECT SUM(v.duration) FROM videos v WHERE v.course_id = c.id), 0), c.total_duration, 0) AS total_dur,
+                    (SELECT COUNT(*) FROM videos v WHERE v.course_id = c.id) AS video_cnt,
+                    (SELECT COUNT(*) FROM chunks ch JOIN videos v ON v.id = ch.video_id WHERE v.course_id = c.id AND ch.role = 'child') AS chunk_cnt
+                FROM courses c
+                ORDER BY c.id DESC
+                """;
+        List<CourseSummary> result = new ArrayList<>();
+        try (Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                result.add(new CourseSummary(
+                        rs.getLong("id"),
+                        rs.getString("bvid"),
+                        rs.getString("title"),
+                        rs.getDouble("total_dur"),
+                        rs.getInt("video_cnt"),
+                        rs.getInt("chunk_cnt")
+                ));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to list courses", e);
+        }
+        return result;
+    }
+
+    @Override
     public synchronized Optional<Long> findCourseIdByBvid(String bvid) {
         try (PreparedStatement ps = conn.prepareStatement("SELECT id FROM courses WHERE bvid = ?")) {
             ps.setString(1, bvid);

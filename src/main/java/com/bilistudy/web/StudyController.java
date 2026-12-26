@@ -7,16 +7,21 @@ import com.bilistudy.ingest.TerminologyPolisher;
 import com.bilistudy.model.IngestResult;
 import com.bilistudy.model.SearchHit;
 import com.bilistudy.model.SyllabusItem;
+import com.bilistudy.service.AsyncIngestService;
 import com.bilistudy.service.StudyIndexService;
+import com.bilistudy.storage.StudyRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -34,17 +39,23 @@ public class StudyController {
     private final StudyQaService qaService;
     private final SyllabusAlignmentService syllabusAlignmentService;
     private final GlossaryGeneratorService glossaryGeneratorService;
+    private final AsyncIngestService asyncIngestService;
+    private final StudyRepository repository;
 
     public StudyController(
             StudyIndexService indexService,
             StudyQaService qaService,
             SyllabusAlignmentService syllabusAlignmentService,
-            GlossaryGeneratorService glossaryGeneratorService
+            GlossaryGeneratorService glossaryGeneratorService,
+            AsyncIngestService asyncIngestService,
+            StudyRepository repository
     ) {
         this.indexService = indexService;
         this.qaService = qaService;
         this.syllabusAlignmentService = syllabusAlignmentService;
         this.glossaryGeneratorService = glossaryGeneratorService;
+        this.asyncIngestService = asyncIngestService;
+        this.repository = repository;
     }
 
     public record IngestSrtRequest(
@@ -79,9 +90,28 @@ public class StudyController {
     public record GlossaryGenerateRequest(String bvid, List<String> contextHints) {
     }
 
+    public record BiliIngestRequest(String url, String courseTitle) {
+    }
+
     @GetMapping("/health")
     public Map<String, Object> health() {
-        return Map.of("status", "ok", "service", "bili-study-agent");
+        return Map.of("status", "ok", "service", "CoursePilot");
+    }
+
+    @GetMapping("/courses")
+    public List<StudyRepository.CourseSummary> listCourses() {
+        return repository.listCourses();
+    }
+
+    @PostMapping("/ingest/bili")
+    public AsyncIngestService.IngestJob ingestBilibiliUrl(@RequestBody BiliIngestRequest req) {
+        return asyncIngestService.submitBilibiliUrl(req.url(), req.courseTitle(), null, null);
+    }
+
+    @GetMapping("/ingest/jobs/{jobId}")
+    public AsyncIngestService.IngestJob getIngestJob(@PathVariable("jobId") String jobId) {
+        return asyncIngestService.getJob(jobId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job not found: " + jobId));
     }
 
     @PostMapping("/ingest/srt")
