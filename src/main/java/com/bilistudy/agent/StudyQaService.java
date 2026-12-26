@@ -80,6 +80,7 @@ public class StudyQaService {
 
             String finalAnswer = validated.sanitizedAnswer();
             boolean refused = finalAnswer.contains("证据不足") || finalAnswer.contains("无法回答");
+            List<EvidenceItem> effectiveCitations = refused ? List.of() : validated.citedEvidences();
             double latencyMs = elapsedMs(t0);
 
             repository.logTrace(
@@ -99,7 +100,7 @@ public class StudyQaService {
                     refused,
                     false,
                     validated.valid(),
-                    validated.citedEvidences(),
+                    effectiveCitations,
                     validated.invalidCitations(),
                     llmResp.tokensIn(),
                     llmResp.tokensOut(),

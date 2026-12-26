@@ -502,6 +502,16 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
     }
 
     @Override
+    public synchronized void clearSyllabusItems(long courseId) {
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM syllabus_items WHERE course_id = ?")) {
+            ps.setLong(1, courseId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to clear syllabus items for course " + courseId, e);
+        }
+    }
+
+    @Override
     public synchronized List<SyllabusItem> listSyllabusItems(long courseId) {
         String sql = "SELECT id, course_id, source_file, page_ref, topic, detail FROM syllabus_items WHERE course_id = ? ORDER BY id ASC";
         List<SyllabusItem> result = new ArrayList<>();

@@ -9,6 +9,7 @@ import com.bilistudy.model.SearchHit;
 import com.bilistudy.model.SyllabusItem;
 import com.bilistudy.service.StudyIndexService;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -150,6 +151,12 @@ public class StudyController {
     @PostMapping("/syllabus/align")
     public SyllabusAlignmentService.AlignmentReport alignSyllabus(@RequestBody AlignRequest req) {
         return syllabusAlignmentService.alignCourse(req.bvid());
+    }
+
+    @DeleteMapping("/syllabus")
+    public Map<String, Object> clearSyllabus(@RequestParam("bvid") String bvid) {
+        syllabusAlignmentService.clearSyllabus(bvid);
+        return Map.of("status", "cleared", "bvid", bvid);
     }
 
     @PostMapping("/glossary/generate")

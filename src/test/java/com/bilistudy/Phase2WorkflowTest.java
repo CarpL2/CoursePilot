@@ -80,6 +80,12 @@ class Phase2WorkflowTest {
             assertThat(refusal.citations()).isEmpty();
             assertThat(fakeLlm.getRecordedRequests().size()).isEqualTo(callsBefore);
 
+            // 3b. BM25 沾边命中但模型判为证据不足 -> refused=true 时清空误导性跳转链接
+            fakeLlm.enqueueText("当前课程证据不足，[E1] 未涉及该问题。");
+            StudyQaService.QaResponse llmRefusal = qaService.answer("Vibe Coding", "BV1QA", 3);
+            assertThat(llmRefusal.refused()).isTrue();
+            assertThat(llmRefusal.citations()).isEmpty();
+
             // 4. LLM 故障 -> 自动降级为确定性检索定位（仍返回精确跳转链接）
             fakeLlm.enqueueFailure(LlmClient.ErrorCode.TIMEOUT, "timeout");
             StudyQaService.QaResponse degraded = qaService.answer("Redis 持久化", "BV1QA", 3);

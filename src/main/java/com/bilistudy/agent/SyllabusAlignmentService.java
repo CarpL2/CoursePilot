@@ -93,6 +93,10 @@ public class SyllabusAlignmentService {
         return repository.replaceSyllabusItems(courseId, sourceFile, parsed);
     }
 
+    public void clearSyllabus(String bvid) {
+        repository.findCourseIdByBvid(bvid).ifPresent(repository::clearSyllabusItems);
+    }
+
     public AlignmentReport alignCourse(String bvid) {
         long courseId = repository.findCourseIdByBvid(bvid)
                 .orElseThrow(() -> new IllegalArgumentException("Course not found: " + bvid));

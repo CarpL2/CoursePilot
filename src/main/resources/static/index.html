@@ -94,6 +94,7 @@
           <div style="margin-top:8px;">
             <button id="btnImportPdf">上传 PDF 考纲</button>
             <button id="btnAlign" style="background:#22c55e;color:#052e16;margin-left:8px;">执行考点对齐 &amp; 计算砍时长</button>
+            <button id="btnClearSyl" style="background:#475569;color:#f8fafc;margin-left:8px;">清空旧考纲</button>
           </div>
         </div>
       </div>
@@ -150,7 +151,7 @@ async function runQa(query) {
     const links = (d.citations || []).map(c =>
       `<a class="jump" target="_blank" href="${c.jumpUrl}">[${c.id}] 跳转 P${c.partIndex} ${Math.floor(c.startSec/60)}:${String(Math.floor(c.startSec%60)).padStart(2,'0')}</a>`
     ).join('');
-    $('qaOut').innerHTML = `<div style="margin-bottom:8px;">${badges}</div><div>${escapeHtml(d.answer)}</div><div style="margin-top:8px;">${links}</div>`;
+    $('qaOut').innerHTML = `<div style="margin-bottom:8px;">${badges}</div><div>${renderLiteMd(d.answer)}</div><div style="margin-top:8px;">${links}</div>`;
   } catch (e) {
     $('qaOut').textContent = '请求失败: ' + e;
   } finally { $('btnQa').disabled = false; }
@@ -208,8 +209,19 @@ $('btnAlign').onclick = async () => {
   } finally { $('btnAlign').disabled = false; }
 };
 
+$('btnClearSyl').onclick = async () => {
+  await fetch('/api/syllabus?bvid=' + encodeURIComponent($('bvid').value.trim()), { method: 'DELETE' });
+  $('alignOut').textContent = '已清空该课程旧考纲，可以重新导入。';
+};
+
 function escapeHtml(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function renderLiteMd(s) {
+  return escapeHtml(s)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code style="background:#1e293b;padding:1px 5px;border-radius:4px;">$1</code>');
 }
 </script>
 </body>

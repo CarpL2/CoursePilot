@@ -31,6 +31,8 @@ public interface StudyRepository {
 
     List<SyllabusItem> replaceSyllabusItems(long courseId, String sourceFile, List<SyllabusItem> items);
 
+    void clearSyllabusItems(long courseId);
+
     List<SyllabusItem> listSyllabusItems(long courseId);
 
     void replaceAlignments(long courseId, List<AlignmentRecord> records);
