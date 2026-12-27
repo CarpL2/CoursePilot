@@ -2,18 +2,23 @@ package com.bilistudy.agent;
 
 import com.bilistudy.config.LlmProperties;
 import com.bilistudy.model.SearchHit;
+import com.bilistudy.model.SyllabusItem;
+import com.bilistudy.model.WeaknessRecord;
 import com.bilistudy.runtime.CitationValidator;
 import com.bilistudy.runtime.EvidenceBundle;
 import com.bilistudy.runtime.EvidenceItem;
 import com.bilistudy.runtime.LlmClient;
 import com.bilistudy.storage.StudyRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
- * 以题定位到秒（跨分 P 问答）Agent 工作流。
- * 全链路：BM25/混合检索 → Small-to-Big 预算组装 → 薄 LlmClient 生成 → CitationValidator 确定性校验 → Trace 落表。
+ * 以题定位到秒（单课 / 跨课程问答）Agent 工作流。
+ * 全链路：ContextPlanner 意图路由 → PlanValidator 边界校验 → BM25/混合检索 → 对称窗口 Small-to-Big + 多源上下文组装 → 薄 LlmClient 生成 → CitationValidator 确定性校验 → Trace 落表。
  */
 @Service
 public class StudyQaService {
@@ -22,21 +27,34 @@ public class StudyQaService {
             "未在已索引的课程字幕中找到与该问题直接相关的讲解片段，为避免编造时间戳，暂时无法给出课程定位回答。";
 
     private static final String SYSTEM_PROMPT = """
-            你是 BiliStudy 课程学习助手。请严格遵循以下规则回答用户问题：
-            1. 只能依据下方提供的课程证据 [E1]..[En] 作答，严禁引入课程中未提及的时间点或编造出处。
+            你是 CoursePilot 课程学习助手。请严格遵循以下规则回答用户问题：
+            1. 只能依据下方【可引用课程视频证据】中的 [E1]..[En] 作答，严禁引入课程中未提及的时间点或编造出处。
             2. 每个核心结论后必须标注对应的证据编号，例如 [E1] 或 [E2]。
-            3. 如果提供的证据不足以回答该问题，请明确说明“当前课程证据不足”，不要猜测或硬凑。
-            4. 回答要简洁、结构化，突出考点与做题要点。
+            3. 【课程考纲相关要求】与【个人历史薄弱点提醒】仅作为组织讲解重点的只读背景，绝不可编造为 [E#] 视频引用。
+            4. 如果提供的视频证据不足以回答该问题，请明确说明“当前课程证据不足”，不要猜测或硬凑。
+            5. 回答要简洁、结构化，突出考点与做题要点。
             """;
 
     private final StudyRepository repository;
     private final LlmClient llmClient;
     private final LlmProperties llmProperties;
+    private final ContextPlanner contextPlanner;
 
-    public StudyQaService(StudyRepository repository, LlmClient llmClient, LlmProperties llmProperties) {
+    @Autowired
+    public StudyQaService(
+            StudyRepository repository,
+            LlmClient llmClient,
+            LlmProperties llmProperties,
+            ContextPlanner contextPlanner
+    ) {
         this.repository = repository;
         this.llmClient = llmClient;
         this.llmProperties = llmProperties;
+        this.contextPlanner = contextPlanner;
+    }
+
+    public StudyQaService(StudyRepository repository, LlmClient llmClient, LlmProperties llmProperties) {
+        this(repository, llmClient, llmProperties, new ContextPlanner(llmClient, llmProperties, new ObjectMapper()));
     }
 
     public record QaResponse(
@@ -49,25 +67,55 @@ public class StudyQaService {
             List<String> invalidCitations,
             int tokensIn,
             int tokensOut,
-            double latencyMs
+            double latencyMs,
+            ContextPlan.ContextPipelineMetrics pipeline
     ) {
     }
 
     public QaResponse answer(String query, String bvid, int topK) {
         long t0 = System.nanoTime();
-        int k = topK <= 0 ? 5 : topK;
-        List<SearchHit> hits = repository.searchBm25(query, k, bvid);
+        String effectiveBvid = normalizeScopeBvid(bvid);
+        ContextPlan plan = contextPlanner.planDeterministic(query, topK, llmProperties.maxContextChars());
 
+        List<SearchHit> hits = repository.searchBm25(plan.rewrittenQuery(), plan.topK(), effectiveBvid);
         if (hits.isEmpty()) {
             double latencyMs = elapsedMs(t0);
+            ContextPlan.ContextPipelineMetrics metrics = new ContextPlan.ContextPipelineMetrics(
+                    plan.intent().name(),
+                    plan.fallbackUsed(),
+                    plan.corrections(),
+                    0,
+                    0,
+                    false,
+                    0,
+                    0
+            );
             repository.logTrace("qa_refusal", query, List.of(), false, true, latencyMs, 0, 0);
-            return new QaResponse(query, REFUSAL_NO_EVIDENCE, true, false, true, List.of(), List.of(), 0, 0, latencyMs);
+            return new QaResponse(
+                    query, REFUSAL_NO_EVIDENCE, true, false, true,
+                    List.of(), List.of(), 0, 0, latencyMs, metrics
+            );
         }
 
-        EvidenceBundle bundle = ContextAssembler.assemble(hits, llmProperties.maxContextChars());
+        EvidenceBundle bundle = ContextAssembler.assemble(hits, plan.maxContextChars());
         List<Long> retrievedIds = bundle.items().stream().map(EvidenceItem::chunkId).toList();
 
-        String userPrompt = "用户问题/真题：\n" + query + "\n\n可用课程证据：\n" + bundle.toPromptContext();
+        List<SyllabusItem> syllabusContext = selectRelevantSyllabus(plan, effectiveBvid, query);
+        List<WeaknessRecord> weaknessContext = selectRelevantWeaknesses(plan, effectiveBvid);
+
+        ContextPlan.ContextPipelineMetrics metrics = new ContextPlan.ContextPipelineMetrics(
+                plan.intent().name(),
+                plan.fallbackUsed(),
+                plan.corrections(),
+                hits.size(),
+                bundle.items().size(),
+                bundle.budgetTruncated(),
+                syllabusContext.size(),
+                weaknessContext.size()
+        );
+
+        String multiSourceContext = ContextAssembler.toMultiSourcePromptContext(bundle, syllabusContext, weaknessContext);
+        String userPrompt = "用户问题/真题：\n" + query + "\n\n" + multiSourceContext;
         LlmClient.Request req = LlmClient.Request.text(
                 List.of(LlmClient.Message.system(SYSTEM_PROMPT), LlmClient.Message.user(userPrompt)),
                 0.2,
@@ -84,7 +132,7 @@ public class StudyQaService {
             double latencyMs = elapsedMs(t0);
 
             repository.logTrace(
-                    "qa_answer",
+                    "qa_answer:" + plan.intent().name(),
                     query,
                     retrievedIds,
                     false,
@@ -104,10 +152,10 @@ public class StudyQaService {
                     validated.invalidCitations(),
                     llmResp.tokensIn(),
                     llmResp.tokensOut(),
-                    latencyMs
+                    latencyMs,
+                    metrics
             );
         } catch (LlmClient.LlmException e) {
-            // 可靠性不押在 LLM 上：模型不可用时确定性降级，直接返回检索命中的精确跳转片段
             StringBuilder fallback = new StringBuilder("模型服务暂不可用（已自动降级为确定性检索定位）：\n");
             for (EvidenceItem item : bundle.items()) {
                 fallback.append("- [").append(item.id()).append("] ")
@@ -116,7 +164,7 @@ public class StudyQaService {
                         .append("\n");
             }
             double latencyMs = elapsedMs(t0);
-            repository.logTrace("qa_degraded", query, retrievedIds, true, true, latencyMs, 0, 0);
+            repository.logTrace("qa_degraded:" + plan.intent().name(), query, retrievedIds, true, true, latencyMs, 0, 0);
 
             return new QaResponse(
                     query,
@@ -128,9 +176,60 @@ public class StudyQaService {
                     List.of(),
                     0,
                     0,
-                    latencyMs
+                    latencyMs,
+                    metrics
             );
         }
+    }
+
+    private List<SyllabusItem> selectRelevantSyllabus(ContextPlan plan, String bvid, String query) {
+        if (!plan.includeSyllabus() || bvid == null) {
+            return List.of();
+        }
+        return repository.findCourseIdByBvid(bvid)
+                .map(courseId -> {
+                    List<SyllabusItem> all = repository.listSyllabusItems(courseId);
+                    if (all.isEmpty()) {
+                        return List.<SyllabusItem>of();
+                    }
+                    String qLower = query == null ? "" : query.toLowerCase(Locale.ROOT);
+                    List<SyllabusItem> matched = all.stream()
+                            .filter(it -> qLower.contains(it.topic().toLowerCase(Locale.ROOT))
+                                    || containsTokenOverlap(qLower, it.topic() + " " + it.detail()))
+                            .limit(4)
+                            .toList();
+                    return matched.isEmpty() ? all.stream().limit(3).toList() : matched;
+                })
+                .orElse(List.of());
+    }
+
+    private List<WeaknessRecord> selectRelevantWeaknesses(ContextPlan plan, String bvid) {
+        if (!plan.includeWeaknesses() || bvid == null) {
+            return List.of();
+        }
+        return repository.findCourseIdByBvid(bvid)
+                .map(courseId -> repository.listWeaknesses(courseId, "active").stream().limit(4).toList())
+                .orElse(List.of());
+    }
+
+    private static boolean containsTokenOverlap(String queryLower, String target) {
+        if (target == null || target.isBlank()) {
+            return false;
+        }
+        String tLower = target.toLowerCase(Locale.ROOT);
+        for (String token : queryLower.split("[\\s,，。？?、]+")) {
+            if (token.length() >= 2 && tLower.contains(token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static String normalizeScopeBvid(String bvid) {
+        if (bvid == null || bvid.isBlank() || "ALL".equalsIgnoreCase(bvid.trim())) {
+            return null;
+        }
+        return bvid.trim();
     }
 
     private static double elapsedMs(long startNanos) {
