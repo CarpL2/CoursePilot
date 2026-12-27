@@ -71,28 +71,76 @@ def inspect_metadata(
     return info
 
 
+def _build_part_url(base_url: str, part_index: int) -> str:
+    cleaned = re.sub(r"([?&])p=\d+(&?)", lambda m: m.group(1) if m.group(2) else "", base_url)
+    cleaned = cleaned.rstrip("?&")
+    sep = "&" if "?" in cleaned else "?"
+    return f"{cleaned}{sep}p={part_index}"
+
+
 def download_subtitles(
-    yt_dlp: str, url: str, cookie_args: list[str], proxy_args: list[str], out_dir: Path
+    yt_dlp: str,
+    url: str,
+    cookie_args: list[str],
+    proxy_args: list[str],
+    out_dir: Path,
+    info: dict | None = None,
+    max_parts: int = 1,
 ) -> list[Path]:
     sub_dir = out_dir / "subs"
     sub_dir.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        yt_dlp,
-        "--skip-download",
-        "--write-subs",
-        "--write-auto-subs",
-        "--sub-langs",
-        "all,-danmaku",
-        "--sub-format",
-        "srt/vtt/best",
-        "--no-playlist",
-        *proxy_args,
-        *cookie_args,
-        "-o",
-        str(sub_dir / "%(id)s.%(ext)s"),
-        url,
-    ]
-    run_cmd(cmd, check=False)
+
+    entries = (info or {}).get("entries") or []
+    if entries and max_parts != 1:
+        total = len(entries)
+        target_parts = total if max_parts <= 0 else min(total, max_parts)
+        print(f"\n=== 多 P 增量拉取字幕（共 {total} 集，本次目标前 {target_parts} 集，已存在自动跳过） ===")
+        for part_idx in range(1, target_parts + 1):
+            cached = [
+                p
+                for p in sub_dir.glob(f"*_p{part_idx}.*")
+                if p.suffix.lower() in {".srt", ".vtt", ".json"} and p.stat().st_size > 0
+            ]
+            if cached:
+                print(f"  [skip cached] P{part_idx}: {cached[0].name}")
+                continue
+            part_url = _build_part_url(url, part_idx)
+            cmd = [
+                yt_dlp,
+                "--skip-download",
+                "--write-subs",
+                "--write-auto-subs",
+                "--sub-langs",
+                "all,-danmaku",
+                "--sub-format",
+                "srt/vtt/best",
+                "--no-playlist",
+                *proxy_args,
+                *cookie_args,
+                "-o",
+                str(sub_dir / "%(id)s.%(ext)s"),
+                part_url,
+            ]
+            run_cmd(cmd, check=False)
+    else:
+        cmd = [
+            yt_dlp,
+            "--skip-download",
+            "--write-subs",
+            "--write-auto-subs",
+            "--sub-langs",
+            "all,-danmaku",
+            "--sub-format",
+            "srt/vtt/best",
+            "--no-playlist",
+            *proxy_args,
+            *cookie_args,
+            "-o",
+            str(sub_dir / "%(id)s.%(ext)s"),
+            url,
+        ]
+        run_cmd(cmd, check=False)
+
     files = sorted(sub_dir.glob("*"))
     print(f"\n=== 字幕文件 ({len(files)} 个) ===")
     for f in files:
@@ -173,6 +221,7 @@ def main() -> None:
     parser.add_argument("--scene-threshold", type=float, default=0.25, help="ffmpeg 场景变化阈值（默认 0.25）")
     parser.add_argument("--max-duration", type=int, default=300, help="抽帧验证最多下载前 N 秒（默认 300s，0 表示全片）")
     parser.add_argument("--out", default="data/verify", help="输出目录")
+    parser.add_argument("--max-parts", type=int, default=1, help="多 P 课程最多拉取前 N 集（0 表示全部分 P，已下载自动跳过）")
     parser.add_argument("--use-proxy", action="store_true", help="强制走系统代理（默认对 bilibili.com 直连）")
     args = parser.parse_args()
 
@@ -184,8 +233,8 @@ def main() -> None:
     cookie_args = build_cookie_args(args.browser, args.cookies)
     proxy_args = [] if args.use_proxy else ["--proxy", ""]
 
-    inspect_metadata(yt_dlp, args.url, cookie_args, proxy_args, out_dir)
-    download_subtitles(yt_dlp, args.url, cookie_args, proxy_args, out_dir)
+    info = inspect_metadata(yt_dlp, args.url, cookie_args, proxy_args, out_dir)
+    download_subtitles(yt_dlp, args.url, cookie_args, proxy_args, out_dir, info=info, max_parts=args.max_parts)
 
     if args.extract_slides:
         max_dur = args.max_duration if args.max_duration > 0 else None

@@ -3,7 +3,9 @@ package com.bilistudy.service;
 import com.bilistudy.ingest.PythonIngestWorker;
 import com.bilistudy.ingest.TerminologyPolisher;
 import com.bilistudy.model.IngestResult;
+import com.bilistudy.storage.StudyRepository;
 import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -53,15 +55,32 @@ public class AsyncIngestService {
 
     private final PythonIngestWorker worker;
     private final StudyIndexService indexService;
+    private final StudyRepository repository;
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
     private final ConcurrentHashMap<String, IngestJob> jobs = new ConcurrentHashMap<>();
 
-    public AsyncIngestService(PythonIngestWorker worker, StudyIndexService indexService) {
+    @Autowired
+    public AsyncIngestService(PythonIngestWorker worker, StudyIndexService indexService, StudyRepository repository) {
         this.worker = worker;
         this.indexService = indexService;
+        this.repository = repository;
+    }
+
+    public AsyncIngestService(PythonIngestWorker worker, StudyIndexService indexService) {
+        this(worker, indexService, null);
     }
 
     public IngestJob submitBilibiliUrl(String url, String courseTitle, Path cookiesPath, Path subtitleDirOverride) {
+        return submitBilibiliUrl(url, courseTitle, cookiesPath, subtitleDirOverride, 1);
+    }
+
+    public IngestJob submitBilibiliUrl(
+            String url,
+            String courseTitle,
+            Path cookiesPath,
+            Path subtitleDirOverride,
+            int maxParts
+    ) {
         String bvid = extractBvid(url);
         if (bvid == null) {
             throw new IllegalArgumentException("无法从链接中识别有效的 B 站 BV 号: " + url);
@@ -70,19 +89,30 @@ public class AsyncIngestService {
         Instant now = Instant.now();
         IngestJob initial = new IngestJob(jobId, bvid, url, JobState.PENDING, "任务已提交，等待调度", 0, now, now);
         jobs.put(jobId, initial);
+        persistJob(initial);
 
         Path effectiveCookies = cookiesPath != null ? cookiesPath : resolveDefaultCookies();
         String effectiveTitle = (courseTitle == null || courseTitle.isBlank()) ? bvid : courseTitle;
 
-        executor.submit(() -> runJob(jobId, bvid, url, effectiveTitle, effectiveCookies, subtitleDirOverride));
+        executor.submit(() -> runJob(jobId, bvid, url, effectiveTitle, effectiveCookies, subtitleDirOverride, maxParts));
         return initial;
     }
 
     public Optional<IngestJob> getJob(String jobId) {
-        return Optional.ofNullable(jobs.get(jobId));
+        IngestJob mem = jobs.get(jobId);
+        if (mem != null) {
+            return Optional.of(mem);
+        }
+        if (repository == null) {
+            return Optional.empty();
+        }
+        return repository.findIngestJob(jobId).map(AsyncIngestService::fromRecord);
     }
 
     public List<IngestJob> listJobs() {
+        if (repository != null && jobs.isEmpty()) {
+            return repository.listIngestJobs(30).stream().map(AsyncIngestService::fromRecord).toList();
+        }
         return jobs.values().stream()
                 .sorted(Comparator.comparing(IngestJob::createdAt).reversed())
                 .toList();
@@ -94,16 +124,17 @@ public class AsyncIngestService {
             String url,
             String courseTitle,
             Path cookiesPath,
-            Path subtitleDirOverride
+            Path subtitleDirOverride,
+            int maxParts
     ) {
         update(jobId, JobState.FETCHING, "正在调用 Python Worker 拉取课程元数据与字幕...", 0);
         try {
             Path targetOutDir = subtitleDirOverride != null
                     ? subtitleDirOverride.getParent()
                     : Path.of("data", "verify_" + bvid);
-            PythonIngestWorker.WorkerResult workerRes = worker.fetchBilibiliMetadataAndSubs(
-                    url, cookiesPath, targetOutDir, Duration.ofMinutes(4)
-            );
+            PythonIngestWorker.WorkerResult workerRes = (maxParts == 1)
+                    ? worker.fetchBilibiliMetadataAndSubs(url, cookiesPath, targetOutDir, Duration.ofMinutes(6))
+                    : worker.fetchBilibiliMetadataAndSubs(url, cookiesPath, targetOutDir, maxParts, Duration.ofMinutes(6));
             if (!workerRes.isSuccess()) {
                 String tail = summarizeTail(workerRes.output(), 220);
                 String errMsg = workerRes.timedOut()
@@ -138,7 +169,39 @@ public class AsyncIngestService {
     }
 
     private void update(String jobId, JobState state, String msg, int indexedParts) {
-        jobs.computeIfPresent(jobId, (k, old) -> old.withState(state, msg, indexedParts));
+        IngestJob updated = jobs.computeIfPresent(jobId, (k, old) -> old.withState(state, msg, indexedParts));
+        if (updated != null) {
+            persistJob(updated);
+        }
+    }
+
+    private void persistJob(IngestJob job) {
+        if (repository == null) {
+            return;
+        }
+        repository.upsertIngestJob(new StudyRepository.IngestJobRecord(
+                job.jobId(),
+                job.bvid(),
+                job.url(),
+                job.state().name(),
+                job.message(),
+                job.indexedParts(),
+                job.createdAt().toString(),
+                job.updatedAt().toString()
+        ));
+    }
+
+    private static IngestJob fromRecord(StudyRepository.IngestJobRecord r) {
+        return new IngestJob(
+                r.jobId(),
+                r.bvid(),
+                r.url(),
+                JobState.valueOf(r.state()),
+                r.message(),
+                r.indexedParts(),
+                Instant.parse(r.createdAt()),
+                Instant.parse(r.updatedAt())
+        );
     }
 
     private List<Path> discoverSubtitleFiles(String bvid, Path overrideDir) throws IOException {

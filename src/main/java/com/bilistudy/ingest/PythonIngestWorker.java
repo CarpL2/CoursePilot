@@ -32,6 +32,16 @@ public class PythonIngestWorker {
     }
 
     public WorkerResult fetchBilibiliMetadataAndSubs(String url, Path cookiesPath, Path outDir, Duration timeout) {
+        return fetchBilibiliMetadataAndSubs(url, cookiesPath, outDir, 1, timeout);
+    }
+
+    public WorkerResult fetchBilibiliMetadataAndSubs(
+            String url,
+            Path cookiesPath,
+            Path outDir,
+            int maxParts,
+            Duration timeout
+    ) {
         Path pythonExe = resolvePythonExecutable();
         List<String> cmd = new ArrayList<>();
         cmd.add(pythonExe.toString());
@@ -44,6 +54,10 @@ public class PythonIngestWorker {
         if (outDir != null) {
             cmd.add("--out");
             cmd.add(outDir.toString());
+        }
+        if (maxParts != 1) {
+            cmd.add("--max-parts");
+            cmd.add(String.valueOf(Math.max(0, maxParts)));
         }
         return execute(cmd, timeout != null ? timeout : Duration.ofMinutes(3));
     }

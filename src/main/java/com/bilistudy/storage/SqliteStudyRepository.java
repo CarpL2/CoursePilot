@@ -64,6 +64,7 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
                     bvid TEXT NOT NULL UNIQUE,
                     title TEXT NOT NULL,
                     total_duration REAL DEFAULT 0,
+                    exam_date TEXT DEFAULT '',
                     created_at TEXT DEFAULT (datetime('now'))
                 )
                 """,
@@ -168,12 +169,43 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
                     tokens_out INTEGER DEFAULT 0,
                     created_at TEXT DEFAULT (datetime('now'))
                 )
+                """,
                 """
+                CREATE TABLE IF NOT EXISTS ingest_jobs (
+                    job_id TEXT PRIMARY KEY,
+                    bvid TEXT NOT NULL,
+                    url TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    message TEXT DEFAULT '',
+                    indexed_parts INTEGER DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS qa_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    bvid TEXT NOT NULL,
+                    query TEXT NOT NULL,
+                    answer TEXT NOT NULL,
+                    refused INTEGER DEFAULT 0,
+                    degraded INTEGER DEFAULT 0,
+                    citation_valid INTEGER DEFAULT 1,
+                    citations_json TEXT DEFAULT '[]',
+                    intent TEXT DEFAULT '',
+                    latency_ms REAL DEFAULT 0,
+                    tokens_in INTEGER DEFAULT 0,
+                    tokens_out INTEGER DEFAULT 0,
+                    created_at TEXT DEFAULT (datetime('now'))
+                )
+                """,
+                "CREATE INDEX IF NOT EXISTS idx_qa_messages_bvid ON qa_messages(bvid, id DESC)"
         };
         try (Statement stmt = conn.createStatement()) {
             for (String sql : statements) {
                 stmt.execute(sql);
             }
+            ensureColumnExists(stmt, "courses", "exam_date", "TEXT DEFAULT ''");
             ensureColumnExists(stmt, "agent_traces", "tokens_in", "INTEGER DEFAULT 0");
             ensureColumnExists(stmt, "agent_traces", "tokens_out", "INTEGER DEFAULT 0");
         }
@@ -233,9 +265,13 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
                     c.title,
                     COALESCE(NULLIF((SELECT SUM(v.duration) FROM videos v WHERE v.course_id = c.id), 0), c.total_duration, 0) AS total_dur,
                     (SELECT COUNT(*) FROM videos v WHERE v.course_id = c.id) AS video_cnt,
-                    (SELECT COUNT(*) FROM chunks ch JOIN videos v ON v.id = ch.video_id WHERE v.course_id = c.id AND ch.role = 'child') AS chunk_cnt
+                    (SELECT COUNT(*) FROM chunks ch JOIN videos v ON v.id = ch.video_id WHERE v.course_id = c.id AND ch.role = 'child') AS chunk_cnt,
+                    COALESCE(c.exam_date, '') AS exam_date
                 FROM courses c
-                ORDER BY c.id DESC
+                ORDER BY
+                    CASE WHEN COALESCE(c.exam_date, '') = '' THEN 1 ELSE 0 END ASC,
+                    c.exam_date ASC,
+                    c.id DESC
                 """;
         List<CourseSummary> result = new ArrayList<>();
         try (Statement stmt = conn.createStatement();
@@ -247,13 +283,78 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
                         rs.getString("title"),
                         rs.getDouble("total_dur"),
                         rs.getInt("video_cnt"),
-                        rs.getInt("chunk_cnt")
+                        rs.getInt("chunk_cnt"),
+                        rs.getString("exam_date")
                 ));
             }
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to list courses", e);
         }
         return result;
+    }
+
+    @Override
+    public synchronized boolean updateCourseExamDate(String bvid, String examDate) {
+        String sql = "UPDATE courses SET exam_date = ? WHERE bvid = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, examDate == null ? "" : examDate.trim());
+            ps.setString(2, bvid);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to update exam_date for " + bvid, e);
+        }
+    }
+
+    @Override
+    public synchronized boolean deleteCourse(String bvid) {
+        Optional<Long> courseIdOpt = findCourseIdByBvid(bvid);
+        if (courseIdOpt.isEmpty()) {
+            return false;
+        }
+        long courseId = courseIdOpt.get();
+        boolean prevAutoCommit;
+        try {
+            prevAutoCommit = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to start transaction for deleteCourse " + bvid, e);
+        }
+        try {
+            // FTS5 虚拟表不支持外键 ON DELETE CASCADE，必须显式先清倒排索引，防止残留幽灵片段
+            try (PreparedStatement delFts = conn.prepareStatement(
+                    "DELETE FROM chunks_fts WHERE video_id IN (SELECT id FROM videos WHERE course_id = ?)")) {
+                delFts.setLong(1, courseId);
+                delFts.executeUpdate();
+            }
+            try (PreparedStatement delQa = conn.prepareStatement("DELETE FROM qa_messages WHERE bvid = ?")) {
+                delQa.setString(1, bvid);
+                delQa.executeUpdate();
+            }
+            try (PreparedStatement delJobs = conn.prepareStatement("DELETE FROM ingest_jobs WHERE bvid = ?")) {
+                delJobs.setString(1, bvid);
+                delJobs.executeUpdate();
+            }
+            int affected;
+            try (PreparedStatement delCourse = conn.prepareStatement("DELETE FROM courses WHERE id = ?")) {
+                delCourse.setLong(1, courseId);
+                affected = delCourse.executeUpdate();
+            }
+            conn.commit();
+            return affected > 0;
+        } catch (SQLException e) {
+            try {
+                conn.rollback();
+            } catch (SQLException rollbackEx) {
+                e.addSuppressed(rollbackEx);
+            }
+            throw new IllegalStateException("Failed to delete course " + bvid, e);
+        } finally {
+            try {
+                conn.setAutoCommit(prevAutoCommit);
+            } catch (SQLException ignored) {
+                // ignore
+            }
+        }
     }
 
     @Override
@@ -969,6 +1070,58 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
     }
 
     @Override
+    public synchronized List<CrossCourseWeakness> listAllActiveWeaknesses(int limit) {
+        int lim = limit <= 0 ? 30 : limit;
+        String sql = """
+                SELECT
+                    w.id,
+                    w.course_id,
+                    c.bvid,
+                    c.title AS course_title,
+                    COALESCE(c.exam_date, '') AS exam_date,
+                    w.topic,
+                    w.question,
+                    w.expected_points,
+                    w.wrong_count,
+                    w.jump_url,
+                    w.updated_at
+                FROM weakness_memory w
+                JOIN courses c ON c.id = w.course_id
+                WHERE w.status = 'active'
+                ORDER BY
+                    CASE WHEN COALESCE(c.exam_date, '') = '' THEN 1 ELSE 0 END ASC,
+                    c.exam_date ASC,
+                    w.wrong_count DESC,
+                    w.updated_at DESC
+                LIMIT ?
+                """;
+        List<CrossCourseWeakness> list = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, lim);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(new CrossCourseWeakness(
+                            rs.getLong("id"),
+                            rs.getLong("course_id"),
+                            rs.getString("bvid"),
+                            rs.getString("course_title"),
+                            rs.getString("exam_date"),
+                            rs.getString("topic"),
+                            rs.getString("question"),
+                            rs.getString("expected_points"),
+                            rs.getInt("wrong_count"),
+                            rs.getString("jump_url"),
+                            rs.getString("updated_at")
+                    ));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to list cross-course active weaknesses", e);
+        }
+        return list;
+    }
+
+    @Override
     public synchronized boolean updateWeaknessStatus(long weaknessId, String status) {
         String sql = "UPDATE weakness_memory SET status = ?, updated_at = datetime('now') WHERE id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -978,6 +1131,146 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to update weakness status", e);
         }
+    }
+
+    @Override
+    public synchronized void upsertIngestJob(IngestJobRecord job) {
+        String sql = """
+                INSERT INTO ingest_jobs (job_id, bvid, url, state, message, indexed_parts, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(job_id) DO UPDATE SET
+                    state = excluded.state,
+                    message = excluded.message,
+                    indexed_parts = excluded.indexed_parts,
+                    updated_at = excluded.updated_at
+                """;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, job.jobId());
+            ps.setString(2, job.bvid());
+            ps.setString(3, job.url());
+            ps.setString(4, job.state());
+            ps.setString(5, job.message() == null ? "" : job.message());
+            ps.setInt(6, job.indexedParts());
+            ps.setString(7, job.createdAt());
+            ps.setString(8, job.updatedAt());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to upsert ingest job " + job.jobId(), e);
+        }
+    }
+
+    @Override
+    public synchronized Optional<IngestJobRecord> findIngestJob(String jobId) {
+        String sql = "SELECT job_id, bvid, url, state, message, indexed_parts, created_at, updated_at FROM ingest_jobs WHERE job_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, jobId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapIngestJob(rs));
+                }
+                return Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to find ingest job " + jobId, e);
+        }
+    }
+
+    @Override
+    public synchronized List<IngestJobRecord> listIngestJobs(int limit) {
+        int lim = limit <= 0 ? 20 : limit;
+        String sql = "SELECT job_id, bvid, url, state, message, indexed_parts, created_at, updated_at FROM ingest_jobs ORDER BY created_at DESC LIMIT ?";
+        List<IngestJobRecord> list = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, lim);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapIngestJob(rs));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to list ingest jobs", e);
+        }
+        return list;
+    }
+
+    private static IngestJobRecord mapIngestJob(ResultSet rs) throws SQLException {
+        return new IngestJobRecord(
+                rs.getString("job_id"),
+                rs.getString("bvid"),
+                rs.getString("url"),
+                rs.getString("state"),
+                rs.getString("message"),
+                rs.getInt("indexed_parts"),
+                rs.getString("created_at"),
+                rs.getString("updated_at")
+        );
+    }
+
+    @Override
+    public synchronized long saveQaMessage(QaMessageRecord message) {
+        String sql = """
+                INSERT INTO qa_messages (bvid, query, answer, refused, degraded, citation_valid, citations_json, intent, latency_ms, tokens_in, tokens_out)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, message.bvid() == null || message.bvid().isBlank() ? "ALL" : message.bvid());
+            ps.setString(2, message.query());
+            ps.setString(3, message.answer());
+            ps.setInt(4, message.refused() ? 1 : 0);
+            ps.setInt(5, message.degraded() ? 1 : 0);
+            ps.setInt(6, message.citationValid() ? 1 : 0);
+            ps.setString(7, message.citationsJson() == null ? "[]" : message.citationsJson());
+            ps.setString(8, message.intent() == null ? "" : message.intent());
+            ps.setDouble(9, message.latencyMs());
+            ps.setInt(10, message.tokensIn());
+            ps.setInt(11, message.tokensOut());
+            ps.executeUpdate();
+            return lastInsertRowId();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to save qa message", e);
+        }
+    }
+
+    @Override
+    public synchronized List<QaMessageRecord> listQaMessages(String bvid, int limit) {
+        int lim = limit <= 0 ? 20 : limit;
+        boolean filterBvid = bvid != null && !bvid.isBlank();
+        String sql = filterBvid
+                ? "SELECT id, bvid, query, answer, refused, degraded, citation_valid, citations_json, intent, latency_ms, tokens_in, tokens_out, created_at FROM qa_messages WHERE bvid = ? ORDER BY id DESC LIMIT ?"
+                : "SELECT id, bvid, query, answer, refused, degraded, citation_valid, citations_json, intent, latency_ms, tokens_in, tokens_out, created_at FROM qa_messages ORDER BY id DESC LIMIT ?";
+        List<QaMessageRecord> list = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            if (filterBvid) {
+                ps.setString(1, bvid.trim());
+                ps.setInt(2, lim);
+            } else {
+                ps.setInt(1, lim);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(new QaMessageRecord(
+                            rs.getLong("id"),
+                            rs.getString("bvid"),
+                            rs.getString("query"),
+                            rs.getString("answer"),
+                            rs.getInt("refused") == 1,
+                            rs.getInt("degraded") == 1,
+                            rs.getInt("citation_valid") == 1,
+                            rs.getString("citations_json"),
+                            rs.getString("intent"),
+                            rs.getDouble("latency_ms"),
+                            rs.getInt("tokens_in"),
+                            rs.getInt("tokens_out"),
+                            rs.getString("created_at")
+                    ));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to list qa messages", e);
+        }
+        // 按时间正序返回，方便前端对话流从上到下展示
+        java.util.Collections.reverse(list);
+        return list;
     }
 
     private WeaknessRecord loadWeaknessById(long id) throws SQLException {

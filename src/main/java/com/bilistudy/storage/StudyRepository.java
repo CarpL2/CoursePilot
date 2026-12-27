@@ -42,7 +42,52 @@ public interface StudyRepository {
             String title,
             double totalDuration,
             int videoCount,
-            int chunkCount
+            int chunkCount,
+            String examDate
+    ) {
+    }
+
+    record IngestJobRecord(
+            String jobId,
+            String bvid,
+            String url,
+            String state,
+            String message,
+            int indexedParts,
+            String createdAt,
+            String updatedAt
+    ) {
+    }
+
+    record QaMessageRecord(
+            long id,
+            String bvid,
+            String query,
+            String answer,
+            boolean refused,
+            boolean degraded,
+            boolean citationValid,
+            String citationsJson,
+            String intent,
+            double latencyMs,
+            int tokensIn,
+            int tokensOut,
+            String createdAt
+    ) {
+    }
+
+    record CrossCourseWeakness(
+            long id,
+            long courseId,
+            String bvid,
+            String courseTitle,
+            String examDate,
+            String topic,
+            String question,
+            String expectedPoints,
+            int wrongCount,
+            String jumpUrl,
+            String updatedAt
     ) {
     }
 
@@ -51,6 +96,10 @@ public interface StudyRepository {
     List<CourseSummary> listCourses();
 
     Optional<Long> findCourseIdByBvid(String bvid);
+
+    boolean updateCourseExamDate(String bvid, String examDate);
+
+    boolean deleteCourse(String bvid);
 
     double getCourseTotalDuration(long courseId);
 
@@ -94,7 +143,19 @@ public interface StudyRepository {
 
     List<WeaknessRecord> listWeaknesses(long courseId, String status);
 
+    List<CrossCourseWeakness> listAllActiveWeaknesses(int limit);
+
     boolean updateWeaknessStatus(long weaknessId, String status);
+
+    void upsertIngestJob(IngestJobRecord job);
+
+    Optional<IngestJobRecord> findIngestJob(String jobId);
+
+    List<IngestJobRecord> listIngestJobs(int limit);
+
+    long saveQaMessage(QaMessageRecord message);
+
+    List<QaMessageRecord> listQaMessages(String bvid, int limit);
 
     void logTrace(String taskType, String query, List<Long> retrievedIds, boolean degraded, boolean citationValid, double latencyMs);
 

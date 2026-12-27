@@ -9,6 +9,7 @@ import com.bilistudy.runtime.EvidenceBundle;
 import com.bilistudy.runtime.EvidenceItem;
 import com.bilistudy.runtime.LlmClient;
 import com.bilistudy.storage.StudyRepository;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -39,22 +40,42 @@ public class StudyQaService {
     private final LlmClient llmClient;
     private final LlmProperties llmProperties;
     private final ContextPlanner contextPlanner;
+    private final ObjectMapper objectMapper;
 
     @Autowired
     public StudyQaService(
             StudyRepository repository,
             LlmClient llmClient,
             LlmProperties llmProperties,
-            ContextPlanner contextPlanner
+            ContextPlanner contextPlanner,
+            ObjectMapper objectMapper
     ) {
         this.repository = repository;
         this.llmClient = llmClient;
         this.llmProperties = llmProperties;
         this.contextPlanner = contextPlanner;
+        this.objectMapper = objectMapper;
     }
 
     public StudyQaService(StudyRepository repository, LlmClient llmClient, LlmProperties llmProperties) {
-        this(repository, llmClient, llmProperties, new ContextPlanner(llmClient, llmProperties, new ObjectMapper()));
+        this(repository, llmClient, llmProperties, new ContextPlanner(llmClient, llmProperties, new ObjectMapper()), new ObjectMapper());
+    }
+
+    public record QaHistoryItem(
+            long id,
+            String bvid,
+            String query,
+            String answer,
+            boolean refused,
+            boolean degraded,
+            boolean citationValid,
+            List<EvidenceItem> citations,
+            String intent,
+            double latencyMs,
+            int tokensIn,
+            int tokensOut,
+            String createdAt
+    ) {
     }
 
     public record QaResponse(
@@ -91,10 +112,12 @@ public class StudyQaService {
                     0
             );
             repository.logTrace("qa_refusal", query, List.of(), false, true, latencyMs, 0, 0);
-            return new QaResponse(
+            QaResponse resp = new QaResponse(
                     query, REFUSAL_NO_EVIDENCE, true, false, true,
                     List.of(), List.of(), 0, 0, latencyMs, metrics
             );
+            persistQaMessage(effectiveBvid, resp);
+            return resp;
         }
 
         EvidenceBundle bundle = ContextAssembler.assemble(hits, plan.maxContextChars());
@@ -142,7 +165,7 @@ public class StudyQaService {
                     llmResp.tokensOut()
             );
 
-            return new QaResponse(
+            QaResponse resp = new QaResponse(
                     query,
                     finalAnswer,
                     refused,
@@ -155,6 +178,8 @@ public class StudyQaService {
                     latencyMs,
                     metrics
             );
+            persistQaMessage(effectiveBvid, resp);
+            return resp;
         } catch (LlmClient.LlmException e) {
             StringBuilder fallback = new StringBuilder("模型服务暂不可用（已自动降级为确定性检索定位）：\n");
             for (EvidenceItem item : bundle.items()) {
@@ -166,7 +191,7 @@ public class StudyQaService {
             double latencyMs = elapsedMs(t0);
             repository.logTrace("qa_degraded:" + plan.intent().name(), query, retrievedIds, true, true, latencyMs, 0, 0);
 
-            return new QaResponse(
+            QaResponse resp = new QaResponse(
                     query,
                     fallback.toString().trim(),
                     false,
@@ -179,6 +204,67 @@ public class StudyQaService {
                     latencyMs,
                     metrics
             );
+            persistQaMessage(effectiveBvid, resp);
+            return resp;
+        }
+    }
+
+    public List<QaHistoryItem> getHistory(String bvid, int limit) {
+        String scope = (bvid == null || bvid.isBlank()) ? "ALL" : bvid.trim();
+        return repository.listQaMessages(scope, limit).stream()
+                .map(rec -> new QaHistoryItem(
+                        rec.id(),
+                        rec.bvid(),
+                        rec.query(),
+                        rec.answer(),
+                        rec.refused(),
+                        rec.degraded(),
+                        rec.citationValid(),
+                        parseCitations(rec.citationsJson()),
+                        rec.intent(),
+                        rec.latencyMs(),
+                        rec.tokensIn(),
+                        rec.tokensOut(),
+                        rec.createdAt()
+                ))
+                .toList();
+    }
+
+    private void persistQaMessage(String effectiveBvid, QaResponse resp) {
+        String scope = effectiveBvid == null ? "ALL" : effectiveBvid;
+        String citJson = "[]";
+        try {
+            citJson = objectMapper.writeValueAsString(resp.citations() == null ? List.of() : resp.citations());
+        } catch (Exception ignored) {
+            // keep empty list json
+        }
+        String intent = resp.pipeline() != null ? resp.pipeline().intent() : "";
+        repository.saveQaMessage(new StudyRepository.QaMessageRecord(
+                0L,
+                scope,
+                resp.query(),
+                resp.answer(),
+                resp.refused(),
+                resp.degraded(),
+                resp.citationValid(),
+                citJson,
+                intent,
+                resp.latencyMs(),
+                resp.tokensIn(),
+                resp.tokensOut(),
+                ""
+        ));
+    }
+
+    private List<EvidenceItem> parseCitations(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<EvidenceItem>>() {
+            });
+        } catch (Exception e) {
+            return List.of();
         }
     }
 
@@ -204,8 +290,17 @@ public class StudyQaService {
     }
 
     private List<WeaknessRecord> selectRelevantWeaknesses(ContextPlan plan, String bvid) {
-        if (!plan.includeWeaknesses() || bvid == null) {
+        if (!plan.includeWeaknesses()) {
             return List.of();
+        }
+        if (bvid == null) {
+            return repository.listAllActiveWeaknesses(4).stream()
+                    .map(w -> new WeaknessRecord(
+                            w.id(), w.courseId(), w.courseTitle() + " · " + w.topic(),
+                            w.question(), "", w.expectedPoints(), "active", w.wrongCount(),
+                            null, w.jumpUrl(), w.updatedAt()
+                    ))
+                    .toList();
         }
         return repository.findCourseIdByBvid(bvid)
                 .map(courseId -> repository.listWeaknesses(courseId, "active").stream().limit(4).toList())

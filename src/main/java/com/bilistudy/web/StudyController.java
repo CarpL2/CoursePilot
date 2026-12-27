@@ -16,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,6 +28,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -95,7 +99,37 @@ public class StudyController {
     public record GlossaryGenerateRequest(String bvid, List<String> contextHints) {
     }
 
-    public record BiliIngestRequest(String url, String courseTitle) {
+    public record BiliIngestRequest(String url, String courseTitle, Integer maxParts) {
+    }
+
+    public record ExamDateRequest(String examDate) {
+    }
+
+    public record ExamCourseCard(
+            long id,
+            String bvid,
+            String title,
+            String examDate,
+            Long daysLeft,
+            int videoCount,
+            int chunkCount,
+            double totalDurationSec,
+            double mustWatchDurationSec,
+            double savedPercent,
+            int syllabusTopicCount,
+            int activeWeaknessCount
+    ) {
+    }
+
+    public record ExamOverviewResponse(
+            int totalCourses,
+            double totalDurationSec,
+            double totalMustWatchDurationSec,
+            double overallSavedPercent,
+            int totalActiveWeaknesses,
+            List<ExamCourseCard> courses,
+            List<StudyRepository.CrossCourseWeakness> topWeaknesses
+    ) {
     }
 
     public record QuizGenerateRequest(String bvid, String topic, Integer count) {
@@ -122,9 +156,91 @@ public class StudyController {
         return repository.listCourses();
     }
 
+    @DeleteMapping("/courses/{bvid}")
+    public Map<String, Object> deleteCourse(@PathVariable("bvid") String bvid) {
+        boolean deleted = repository.deleteCourse(bvid);
+        return Map.of("bvid", bvid, "deleted", deleted);
+    }
+
+    @PatchMapping("/courses/{bvid}/exam-date")
+    public Map<String, Object> updateExamDate(
+            @PathVariable("bvid") String bvid,
+            @RequestBody ExamDateRequest req
+    ) {
+        String date = req == null || req.examDate() == null ? "" : req.examDate().trim();
+        boolean updated = repository.updateCourseExamDate(bvid, date);
+        return Map.of("bvid", bvid, "examDate", date, "updated", updated);
+    }
+
+    @GetMapping("/exam/overview")
+    public ExamOverviewResponse getExamOverview() {
+        List<StudyRepository.CourseSummary> courses = repository.listCourses();
+        LocalDate today = LocalDate.now();
+        List<ExamCourseCard> cards = new ArrayList<>();
+        double totalDur = 0.0;
+        double totalMustWatch = 0.0;
+        int totalActiveWeak = 0;
+
+        for (StudyRepository.CourseSummary c : courses) {
+            SyllabusAlignmentService.SyllabusState state = syllabusAlignmentService.getCourseSyllabusState(c.bvid());
+            int topicCount = state.items().size();
+            double courseTotal = c.totalDuration();
+            double mustWatch = courseTotal;
+            double savedPct = 0.0;
+            if (state.lastReport() != null && state.lastReport().totalTopics() > 0) {
+                mustWatch = state.lastReport().mustWatchDurationSec();
+                savedPct = state.lastReport().savedPercent();
+            }
+            int activeWeak = repository.listWeaknesses(c.id(), "active").size();
+
+            Long daysLeft = null;
+            if (c.examDate() != null && !c.examDate().isBlank()) {
+                try {
+                    daysLeft = ChronoUnit.DAYS.between(today, LocalDate.parse(c.examDate().trim()));
+                } catch (Exception ignored) {
+                    // ignore invalid date string
+                }
+            }
+
+            totalDur += courseTotal;
+            totalMustWatch += mustWatch;
+            totalActiveWeak += activeWeak;
+
+            cards.add(new ExamCourseCard(
+                    c.id(),
+                    c.bvid(),
+                    c.title(),
+                    c.examDate(),
+                    daysLeft,
+                    c.videoCount(),
+                    c.chunkCount(),
+                    Math.round(courseTotal * 100.0) / 100.0,
+                    Math.round(mustWatch * 100.0) / 100.0,
+                    savedPct,
+                    topicCount,
+                    activeWeak
+            ));
+        }
+
+        double overallSaved = totalDur > 0.0
+                ? Math.round(Math.max(0.0, (1.0 - totalMustWatch / totalDur)) * 1000.0) / 10.0
+                : 0.0;
+
+        return new ExamOverviewResponse(
+                cards.size(),
+                Math.round(totalDur * 100.0) / 100.0,
+                Math.round(totalMustWatch * 100.0) / 100.0,
+                overallSaved,
+                totalActiveWeak,
+                cards,
+                repository.listAllActiveWeaknesses(20)
+        );
+    }
+
     @PostMapping("/ingest/bili")
     public AsyncIngestService.IngestJob ingestBilibiliUrl(@RequestBody BiliIngestRequest req) {
-        return asyncIngestService.submitBilibiliUrl(req.url(), req.courseTitle(), null, null);
+        int maxParts = req.maxParts() == null ? 1 : req.maxParts();
+        return asyncIngestService.submitBilibiliUrl(req.url(), req.courseTitle(), null, null, maxParts);
     }
 
     @GetMapping("/ingest/jobs/{jobId}")
@@ -179,6 +295,14 @@ public class StudyController {
     public StudyQaService.QaResponse qa(@RequestBody QaRequest req) {
         int k = req.topK() == null || req.topK() <= 0 ? 5 : req.topK();
         return qaService.answer(req.query(), req.bvid(), k);
+    }
+
+    @GetMapping("/qa/history")
+    public List<StudyQaService.QaHistoryItem> qaHistory(
+            @RequestParam(value = "bvid", defaultValue = "ALL") String bvid,
+            @RequestParam(value = "limit", defaultValue = "20") int limit
+    ) {
+        return qaService.getHistory(bvid, limit);
     }
 
     @PostMapping("/syllabus/import")
