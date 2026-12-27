@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect } from 'react'
-import { Send, Play, ShieldCheck, ShieldAlert, Loader2 } from 'lucide-react'
+import { Send, Play, ShieldCheck, ShieldAlert, Loader2, Layers, BookOpen } from 'lucide-react'
 import { api, formatClock, type QaResponse } from '../api'
 
 interface QaViewProps {
   bvid: string
+  courseTitle: string
 }
 
 interface Turn {
@@ -19,6 +20,13 @@ const SAMPLE_PROMPTS = [
   '课程里提到了哪些 AI 编程工具？',
   '量子纠缠的贝尔不等式如何推导？',
 ]
+
+const INTENT_LABELS: Record<string, string> = {
+  CONCEPT_LOCATE: '概念定位',
+  CROSS_PART_COMPARE: '跨分P对比',
+  SYLLABUS_CHECK: '考纲核查',
+  WEAKNESS_REVIEW: '薄弱点复习',
+}
 
 function renderFormattedText(text: string) {
   const lines = text.split('\n')
@@ -48,11 +56,59 @@ function renderFormattedText(text: string) {
   })
 }
 
-export function QaView({ bvid }: QaViewProps) {
+export function QaView({ bvid, courseTitle }: QaViewProps) {
+  const [scope, setScope] = useState<'current' | 'all'>('current')
   const [query, setQuery] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
   const [busy, setBusy] = useState(false)
   const bottomRef = useRef<HTMLDivElement | null>(null)
+
+  const targetBvid = scope === 'all' ? 'ALL' : bvid
+
+  useEffect(() => {
+    let active = true
+    api
+      .getQaHistory(targetBvid, 20)
+      .then((history) => {
+        if (!active) return
+        setTurns(
+          history.map((h) => ({
+            id: h.id,
+            query: h.query,
+            response: {
+              query: h.query,
+              answer: h.answer,
+              refused: h.refused,
+              degraded: h.degraded,
+              citationValid: h.citationValid,
+              citations: h.citations,
+              invalidCitations: [],
+              tokensIn: h.tokensIn,
+              tokensOut: h.tokensOut,
+              latencyMs: h.latencyMs,
+              pipeline: h.intent
+                ? {
+                    intent: h.intent,
+                    planFallback: false,
+                    planCorrections: [],
+                    retrievedCandidates: h.citations.length,
+                    assembledEvidences: h.citations.length,
+                    budgetTruncated: false,
+                    syllabusInjected: 0,
+                    weaknessesInjected: 0,
+                  }
+                : undefined,
+            },
+          })),
+        )
+      })
+      .catch(() => {
+        if (active) setTurns([])
+      })
+    return () => {
+      active = false
+    }
+  }, [targetBvid])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -66,7 +122,7 @@ export function QaView({ bvid }: QaViewProps) {
     setQuery('')
     setBusy(true)
     try {
-      const res = await api.askQuestion(trimmed, bvid, 3)
+      const res = await api.askQuestion(trimmed, targetBvid, 3)
       setTurns((prev) => prev.map((t) => (t.id === turnId ? { ...t, loading: false, response: res } : t)))
     } catch (err) {
       setTurns((prev) =>
@@ -81,13 +137,42 @@ export function QaView({ bvid }: QaViewProps) {
 
   return (
     <div className="flex h-full flex-col">
+      {/* Scope Switch Bar */}
+      <div className="flex shrink-0 items-center justify-between border-b border-[#E5E7EB] bg-[#F7F8FA] px-8 py-2.5">
+        <div className="inline-flex rounded-md border border-[#E5E7EB] bg-white p-0.5 text-[12px]">
+          <button
+            type="button"
+            onClick={() => setScope('current')}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded px-2.5 py-1 font-medium transition-colors ${
+              scope === 'current' ? 'bg-[#111827] text-white' : 'text-[#4B5563] hover:text-[#111827]'
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            当前课程（{courseTitle}）
+          </button>
+          <button
+            type="button"
+            onClick={() => setScope('all')}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded px-2.5 py-1 font-medium transition-colors ${
+              scope === 'all' ? 'bg-[#1E40AF] text-white' : 'text-[#4B5563] hover:text-[#111827]'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            全部期末课程（跨科检索）
+          </button>
+        </div>
+        <span className="text-[12px] text-[#6B7280]">问答记录已自动持久化至本地 SQLite</span>
+      </div>
+
       <div className="flex-1 overflow-y-auto px-8 py-7">
         <div className="max-w-[74ch]">
           {turns.length === 0 ? (
-            <div className="pt-10">
+            <div className="pt-8">
               <h2 className="text-[18px] font-semibold tracking-tight text-[#111827]">输入真题或疑问，定位到讲清那一秒</h2>
               <p className="mt-1.5 text-[13.5px] text-[#6B7280]">
-                所有回答仅依据当前课程的父子时间片证据，并经确定性校验器核对时间戳；课程未讲到的内容会直接拒答。
+                {scope === 'all'
+                  ? '当前处于跨科检索模式：将同时检索你所有期末课程的父子时间片，并经确定性校验器核对时间戳。'
+                  : '所有回答仅依据当前课程的父子时间片证据，并自动按意图注入考纲重点或错题提醒；课程未讲到的内容会直接拒答。'}
               </p>
               <div className="mt-6 space-y-2 border-t border-[#E5E7EB] pt-5">
                 <div className="text-[12px] font-medium text-[#6B7280]">试试这些问题</div>
@@ -112,7 +197,7 @@ export function QaView({ bvid }: QaViewProps) {
                   {turn.loading && (
                     <div className="mt-3 flex items-center gap-2 text-[13px] text-[#6B7280]">
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1E40AF]" />
-                      正在检索父子时间片并校验引用...
+                      正在执行意图规划、检索父子时间片并校验引用...
                     </div>
                   )}
 
@@ -128,7 +213,7 @@ export function QaView({ bvid }: QaViewProps) {
                         <div className="mt-4 flex flex-wrap items-center gap-2">
                           {turn.response.citations.map((c) => (
                             <a
-                              key={c.id}
+                              key={`${c.id}-${c.chunkId}`}
                               href={c.jumpUrl}
                               target="_blank"
                               rel="noreferrer"
@@ -137,6 +222,7 @@ export function QaView({ bvid }: QaViewProps) {
                             >
                               <Play className="h-3 w-3 fill-[#1E40AF] text-[#1E40AF]" />
                               <span>[{c.id}]</span>
+                              {scope === 'all' && <span className="text-[#4B5563]">{c.bvid}</span>}
                               <span>
                                 P{c.partIndex} {formatClock(c.startSec)}
                               </span>
@@ -155,6 +241,11 @@ export function QaView({ bvid }: QaViewProps) {
                           <span className="inline-flex items-center gap-1 text-[#B91C1C]">
                             <ShieldAlert className="h-3.5 w-3.5" />
                             已拦截未验证引用
+                          </span>
+                        )}
+                        {turn.response.pipeline?.intent && (
+                          <span className="rounded bg-[#F3F4F6] px-1.5 py-0.5 text-[11px] text-[#374151]">
+                            {INTENT_LABELS[turn.response.pipeline.intent] ?? turn.response.pipeline.intent}
                           </span>
                         )}
                         {turn.response.refused && <span className="text-[#B45309]">证据不足，已确定性拒答</span>}
@@ -187,7 +278,11 @@ export function QaView({ bvid }: QaViewProps) {
               }
             }}
             rows={2}
-            placeholder="输入真题或知识点疑问（Ctrl + Enter 发送）"
+            placeholder={
+              scope === 'all'
+                ? '跨全部已索引期末课程提问（Ctrl + Enter 发送）'
+                : '输入真题或知识点疑问（Ctrl + Enter 发送）'
+            }
             className="flex-1 resize-none rounded-md border border-[#D1D5DB] px-3.5 py-2.5 text-[13.5px] text-[#111827] focus:border-[#1E40AF] focus:outline-none"
           />
           <button

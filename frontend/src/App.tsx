@@ -1,15 +1,16 @@
 import { useState, useEffect, useCallback } from 'react'
-import { ListChecks, Search, ClipboardCheck, Plus, RefreshCw } from 'lucide-react'
+import { CalendarClock, ListChecks, Search, ClipboardCheck, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { api, formatDuration, type CourseSummary } from './api'
 import { ImportDrawer } from './components/ImportDrawer'
+import { ExamOverviewView } from './components/ExamOverviewView'
 import { SyllabusView } from './components/SyllabusView'
 import { QaView } from './components/QaView'
 import { QuizView } from './components/QuizView'
 
-type Mode = 'syllabus' | 'qa' | 'quiz'
+type Mode = 'overview' | 'syllabus' | 'qa' | 'quiz'
 
 export default function App() {
-  const [mode, setMode] = useState<Mode>('syllabus')
+  const [mode, setMode] = useState<Mode>('overview')
   const [online, setOnline] = useState(false)
   const [courses, setCourses] = useState<CourseSummary[]>([])
   const [activeBvid, setActiveBvid] = useState('BV1vcSczNEGb')
@@ -39,11 +40,24 @@ export default function App() {
   }, [refreshCourses])
 
   useEffect(() => {
+    if (!activeBvid) {
+      setWeakCount(0)
+      return
+    }
     api
       .listWeaknesses(activeBvid, 'active')
       .then((list) => setWeakCount(list.length))
       .catch(() => setWeakCount(0))
   }, [activeBvid])
+
+  const handleQuickDelete = async (e: React.MouseEvent, course: CourseSummary) => {
+    e.stopPropagation()
+    if (!window.confirm(`确认删除课程「${course.title}」（${course.bvid}）？将级联清空其字幕索引、考纲与错题记录。`)) {
+      return
+    }
+    await api.deleteCourse(course.bvid)
+    refreshCourses()
+  }
 
   const activeCourse = courses.find((c) => c.bvid === activeBvid)
 
@@ -68,6 +82,7 @@ export default function App() {
         <nav className="space-y-0.5 px-2.5 py-3">
           {(
             [
+              ['overview', '期末总览', CalendarClock],
               ['syllabus', '考纲路径', ListChecks],
               ['qa', '以题定位', Search],
               ['quiz', '自测错题', ClipboardCheck],
@@ -98,7 +113,7 @@ export default function App() {
         {/* Indexed Courses List */}
         <div className="mt-2 flex min-h-0 flex-1 flex-col border-t border-[#E5E7EB] px-2.5 pt-3">
           <div className="mb-2 flex items-center justify-between px-2">
-            <span className="text-[12px] font-medium text-[#6B7280]">已索引课程</span>
+            <span className="text-[12px] font-medium text-[#6B7280]">期末课程 ({courses.length})</span>
             <button
               type="button"
               onClick={refreshCourses}
@@ -116,25 +131,46 @@ export default function App() {
               courses.map((c) => {
                 const isCur = c.bvid === activeBvid
                 return (
-                  <button
+                  <div
                     key={c.id}
-                    type="button"
                     onClick={() => {
                       setActiveBvid(c.bvid)
                       setActiveTitle(c.title)
+                      if (mode === 'overview') {
+                        setMode('syllabus')
+                      }
                     }}
-                    className={`w-full cursor-pointer rounded-md border-l-2 px-2.5 py-2 text-left transition-colors ${
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        setActiveBvid(c.bvid)
+                        setActiveTitle(c.title)
+                      }
+                    }}
+                    className={`group relative w-full cursor-pointer rounded-md border-l-2 px-2.5 py-2 text-left transition-colors ${
                       isCur
                         ? 'border-[#1E40AF] bg-white text-[#111827]'
                         : 'border-transparent text-[#4B5563] hover:bg-[#ECEEF2]'
                     }`}
                   >
-                    <div className="truncate text-[13px] font-medium">{c.title}</div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="truncate text-[13px] font-medium">{c.title}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => handleQuickDelete(e, c)}
+                        title="删除课程"
+                        aria-label={`删除课程 ${c.title}`}
+                        className="hidden shrink-0 cursor-pointer rounded p-0.5 text-[#9CA3AF] hover:bg-[#FEF2F2] hover:text-[#B91C1C] group-hover:inline-flex"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
                     <div className="tabular mt-0.5 flex items-center justify-between font-mono text-[11px] text-[#9CA3AF]">
-                      <span>{c.bvid}</span>
+                      <span>{c.examDate ? c.examDate.slice(5) : c.bvid}</span>
                       <span>{c.videoCount}P</span>
                     </div>
-                  </button>
+                  </div>
                 )
               })
             )}
@@ -156,26 +192,45 @@ export default function App() {
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-[#E5E7EB] bg-white px-8">
-          <div className="flex min-w-0 items-center gap-3">
-            <h1 className="truncate text-[15px] font-semibold text-[#111827]">{activeTitle}</h1>
-            <input
-              type="text"
-              value={activeBvid}
-              onChange={(e) => setActiveBvid(e.target.value)}
-              aria-label="当前课程 BV 号"
-              className="w-32 rounded border border-transparent bg-[#F3F4F6] px-2 py-0.5 font-mono text-[12px] text-[#4B5563] focus:border-[#1E40AF] focus:bg-white focus:outline-none"
-            />
-            {activeCourse && (
-              <span className="tabular hidden text-[12px] text-[#6B7280] sm:inline">
-                {activeCourse.videoCount} 集，共 {formatDuration(activeCourse.totalDuration)}
-              </span>
-            )}
-          </div>
+          {mode === 'overview' ? (
+            <div className="flex items-center gap-3">
+              <h1 className="text-[15px] font-semibold text-[#111827]">期末备考总览</h1>
+              <span className="text-[12.5px] text-[#6B7280]">统一管理多门考试课程、压缩必看时长与跨科薄弱点</span>
+            </div>
+          ) : (
+            <div className="flex min-w-0 items-center gap-3">
+              <h1 className="truncate text-[15px] font-semibold text-[#111827]">{activeTitle}</h1>
+              <input
+                type="text"
+                value={activeBvid}
+                onChange={(e) => setActiveBvid(e.target.value)}
+                aria-label="当前课程 BV 号"
+                className="w-32 rounded border border-transparent bg-[#F3F4F6] px-2 py-0.5 font-mono text-[12px] text-[#4B5563] focus:border-[#1E40AF] focus:bg-white focus:outline-none"
+              />
+              {activeCourse && (
+                <span className="tabular hidden text-[12px] text-[#6B7280] sm:inline">
+                  {activeCourse.videoCount} 集，共 {formatDuration(activeCourse.totalDuration)}
+                  {activeCourse.examDate && ` · 考试日 ${activeCourse.examDate}`}
+                </span>
+              )}
+            </div>
+          )}
         </header>
 
         <main className="min-h-0 flex-1 overflow-hidden">
+          {mode === 'overview' && (
+            <ExamOverviewView
+              onSelectCourse={(bv, title, nextMode) => {
+                setActiveBvid(bv)
+                setActiveTitle(title)
+                setMode(nextMode)
+              }}
+              onCoursesChanged={refreshCourses}
+              onOpenImport={() => setDrawerOpen(true)}
+            />
+          )}
           {mode === 'syllabus' && <SyllabusView bvid={activeBvid} courseTitle={activeTitle} />}
-          {mode === 'qa' && <QaView bvid={activeBvid} />}
+          {mode === 'qa' && <QaView bvid={activeBvid} courseTitle={activeTitle} />}
           {mode === 'quiz' && <QuizView bvid={activeBvid} onWeaknessCountChange={setWeakCount} />}
         </main>
       </div>

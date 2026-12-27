@@ -5,6 +5,73 @@ export interface CourseSummary {
   totalDuration: number
   videoCount: number
   chunkCount: number
+  examDate: string
+}
+
+export interface ContextPipelineMetrics {
+  intent: string
+  planFallback: boolean
+  planCorrections: string[]
+  retrievedCandidates: number
+  assembledEvidences: number
+  budgetTruncated: boolean
+  syllabusInjected: number
+  weaknessesInjected: number
+}
+
+export interface QaHistoryItem {
+  id: number
+  bvid: string
+  query: string
+  answer: string
+  refused: boolean
+  degraded: boolean
+  citationValid: boolean
+  citations: EvidenceItem[]
+  intent: string
+  latencyMs: number
+  tokensIn: number
+  tokensOut: number
+  createdAt: string
+}
+
+export interface ExamCourseCard {
+  id: number
+  bvid: string
+  title: string
+  examDate: string
+  daysLeft: number | null
+  videoCount: number
+  chunkCount: number
+  totalDurationSec: number
+  mustWatchDurationSec: number
+  savedPercent: number
+  syllabusTopicCount: number
+  activeWeaknessCount: number
+}
+
+export interface CrossCourseWeakness {
+  id: number
+  courseId: number
+  bvid: string
+  courseTitle: string
+  examDate: string
+  topic: string
+  question: string
+  expectedPoints: string
+  wrongCount: number
+  jumpUrl: string
+  updatedAt: string
+}
+
+export interface ExamOverviewResponse {
+  totalCourses: number
+  totalDurationSec: number
+  totalMustWatchDurationSec: number
+  overallSavedPercent: number
+  totalActiveWeaknesses: number
+  courses: ExamCourseCard[]
+  topWeaknesses: CrossCourseWeakness[]
 }
 
 export interface IngestJob {
@@ -89,6 +156,7 @@ export interface QaResponse {
   tokensIn: number
   tokensOut: number
   latencyMs: number
+  pipeline?: ContextPipelineMetrics
 }
 
 export interface QuizQuestion {
@@ -142,11 +210,25 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => requestJson<{ status: string; service: string }>('/api/health'),
   listCourses: () => requestJson<CourseSummary[]>('/api/courses'),
-  submitBilibiliUrl: (url: string, courseTitle: string) =>
+  deleteCourse: (bvid: string) =>
+    requestJson<{ bvid: string; deleted: boolean }>(`/api/courses/${encodeURIComponent(bvid)}`, {
+      method: 'DELETE',
+    }),
+  updateExamDate: (bvid: string, examDate: string) =>
+    requestJson<{ bvid: string; examDate: string; updated: boolean }>(
+      `/api/courses/${encodeURIComponent(bvid)}/exam-date`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ examDate }),
+      },
+    ),
+  getExamOverview: () => requestJson<ExamOverviewResponse>('/api/exam/overview'),
+  submitBilibiliUrl: (url: string, courseTitle: string, maxParts = 1) =>
     requestJson<IngestJob>('/api/ingest/bili', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, courseTitle }),
+      body: JSON.stringify({ url, courseTitle, maxParts }),
     }),
   getIngestJob: (jobId: string) => requestJson<IngestJob>(`/api/ingest/jobs/${encodeURIComponent(jobId)}`),
   uploadSrtFile: (params: {
@@ -194,6 +276,8 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, bvid, topK }),
     }),
+  getQaHistory: (bvid: string, limit = 20) =>
+    requestJson<QaHistoryItem[]>(`/api/qa/history?bvid=${encodeURIComponent(bvid)}&limit=${limit}`),
   generateQuiz: (bvid: string, topic: string, count = 2) =>
     requestJson<QuizGenerationResult>('/api/quiz/generate', {
       method: 'POST',

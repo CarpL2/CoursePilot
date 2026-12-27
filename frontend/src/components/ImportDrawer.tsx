@@ -21,6 +21,7 @@ export function ImportDrawer({ open, defaultBvid, defaultTitle, onClose, onImpor
   const [mode, setMode] = useState<'url' | 'srt'>('url')
   const [url, setUrl] = useState(`https://www.bilibili.com/video/${defaultBvid || 'BV1vcSczNEGb'}/`)
   const [courseTitle, setCourseTitle] = useState(defaultTitle || '从 Vibe Coding 到 SDD')
+  const [maxParts, setMaxParts] = useState(1)
   const [bvidInput, setBvidInput] = useState(defaultBvid || 'BV1vcSczNEGb')
   const [partIndex, setPartIndex] = useState(1)
   const [videoTitle, setVideoTitle] = useState('P1 Vibe Coding 与 SDD')
@@ -46,7 +47,7 @@ export function ImportDrawer({ open, defaultBvid, defaultTitle, onClose, onImpor
     setError('')
     setBusy(true)
     try {
-      const initial = await api.submitBilibiliUrl(url.trim(), courseTitle.trim())
+      const initial = await api.submitBilibiliUrl(url.trim(), courseTitle.trim(), maxParts)
       setJob(initial)
       pollRef.current = window.setInterval(async () => {
         try {
@@ -176,6 +177,19 @@ export function ImportDrawer({ open, defaultBvid, defaultTitle, onClose, onImpor
                   onChange={(e) => setCourseTitle(e.target.value)}
                   className="w-full rounded-md border border-[#D1D5DB] px-3 py-2 text-[13px] text-[#111827] focus:border-[#1E40AF] focus:outline-none"
                 />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-[12px] font-medium text-[#374151]">多 P 拉取范围（已下载字幕自动断点续传跳过）</label>
+                <select
+                  value={maxParts}
+                  onChange={(e) => setMaxParts(Number(e.target.value))}
+                  className="w-full rounded-md border border-[#D1D5DB] bg-white px-3 py-2 text-[13px] text-[#111827] focus:border-[#1E40AF] focus:outline-none"
+                >
+                  <option value={1}>仅当前 / 第 1 集（最快）</option>
+                  <option value={5}>批量拉取前 5 集</option>
+                  <option value={15}>批量拉取前 15 集</option>
+                  <option value={0}>拉取全部分 P（断点续传）</option>
+                </select>
               </div>
               <p className="text-[12px] leading-relaxed text-[#6B7280]">
                 后台通过本地 Python Worker 直连拉取元数据与 AI 字幕，自动执行术语纠偏并写入 SQLite 父子索引。
