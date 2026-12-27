@@ -93,6 +93,72 @@ public class SyllabusAlignmentService {
         return repository.replaceSyllabusItems(courseId, sourceFile, parsed);
     }
 
+    public record SyllabusState(
+            String bvid,
+            List<SyllabusItem> items,
+            AlignmentReport lastReport
+    ) {
+    }
+
+    public SyllabusState getCourseSyllabusState(String bvid) {
+        return repository.findCourseIdByBvid(bvid).map(courseId -> {
+            List<SyllabusItem> syllabusItems = repository.listSyllabusItems(courseId);
+            List<AlignmentRecord> savedAlignments = repository.listAlignments(courseId);
+            if (syllabusItems.isEmpty() || savedAlignments.isEmpty()) {
+                return new SyllabusState(bvid, syllabusItems, null);
+            }
+            Map<Long, AlignmentRecord> bySyllabusId = new java.util.LinkedHashMap<>();
+            for (AlignmentRecord rec : savedAlignments) {
+                bySyllabusId.put(rec.syllabusItemId(), rec);
+            }
+
+            List<AlignedTopicView> views = new ArrayList<>();
+            Set<Long> mustWatchChunkIds = new LinkedHashSet<>();
+            int mustWatch = 0;
+            int optional = 0;
+            int notCovered = 0;
+            double mustWatchSec = 0.0;
+
+            for (SyllabusItem item : syllabusItems) {
+                AlignmentRecord rec = bySyllabusId.get(item.id());
+                if (rec == null) {
+                    continue;
+                }
+                EvidenceItem ev = null;
+                if (rec.chunkId() != null) {
+                    ev = repository.findChunkHitById(rec.chunkId())
+                            .map(h -> new EvidenceItem(
+                                    "E1", h.chunkId(), h.bvid(), h.partIndex(), h.videoTitle(),
+                                    h.startSec(), h.endSec(), h.childText(), h.parentText(), h.jumpUrl()
+                            ))
+                            .orElse(null);
+                }
+                if (AlignmentRecord.VERDICT_MUST_WATCH.equals(rec.verdict()) && ev != null) {
+                    mustWatch++;
+                    if (mustWatchChunkIds.add(ev.chunkId())) {
+                        mustWatchSec += Math.max(0.0, ev.endSec() - ev.startSec());
+                    }
+                } else if (AlignmentRecord.VERDICT_OPTIONAL.equals(rec.verdict()) && ev != null) {
+                    optional++;
+                } else {
+                    notCovered++;
+                }
+                views.add(new AlignedTopicView(
+                        item.id(), item.pageRef(), item.topic(), rec.verdict(), rec.relevance(), rec.reason(), ev
+                ));
+            }
+            double totalDur = repository.getCourseTotalDuration(courseId);
+            double savedPct = totalDur > 0
+                    ? Math.max(0.0, Math.round((1.0 - Math.min(1.0, mustWatchSec / totalDur)) * 1000.0) / 10.0)
+                    : 0.0;
+            AlignmentReport report = views.isEmpty() ? null : new AlignmentReport(
+                    bvid, syllabusItems.size(), mustWatch, optional, notCovered,
+                    totalDur, Math.round(mustWatchSec * 10.0) / 10.0, savedPct, false, views
+            );
+            return new SyllabusState(bvid, syllabusItems, report);
+        }).orElse(new SyllabusState(bvid, List.of(), null));
+    }
+
     public void clearSyllabus(String bvid) {
         repository.findCourseIdByBvid(bvid).ifPresent(repository::clearSyllabusItems);
     }

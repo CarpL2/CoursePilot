@@ -40,6 +40,21 @@ export interface EvidenceItem {
   jumpUrl: string
 }
 
+export interface SyllabusItem {
+  id: number
+  courseId: number
+  sourceFile: string
+  pageRef: string
+  topic: string
+  detail: string
+}
+
+export interface SyllabusState {
+  bvid: string
+  items: SyllabusItem[]
+  lastReport: AlignmentReport | null
+}
+
 export interface AlignedTopicView {
   syllabusItemId: number
   pageRef: string
@@ -171,6 +186,8 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bvid }),
     }),
+  getSyllabusState: (bvid: string) =>
+    requestJson<SyllabusState>(`/api/syllabus/state?bvid=${encodeURIComponent(bvid)}`),
   askQuestion: (query: string, bvid: string, topK = 3) =>
     requestJson<QaResponse>('/api/qa', {
       method: 'POST',

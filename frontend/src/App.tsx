@@ -173,7 +173,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className={`min-h-0 flex-1 ${mode === 'qa' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+        <main className="min-h-0 flex-1 overflow-hidden">
           {mode === 'syllabus' && <SyllabusView bvid={activeBvid} courseTitle={activeTitle} />}
           {mode === 'qa' && <QaView bvid={activeBvid} />}
           {mode === 'quiz' && <QuizView bvid={activeBvid} onWeaknessCountChange={setWeakCount} />}

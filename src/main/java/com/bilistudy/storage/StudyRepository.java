@@ -76,6 +76,8 @@ public interface StudyRepository {
 
     List<AlignmentRecord> listAlignments(long courseId);
 
+    Optional<SearchHit> findChunkHitById(long chunkId);
+
     void saveCourseGlossary(long courseId, String glossaryJson);
 
     Optional<String> loadCourseGlossary(long courseId);

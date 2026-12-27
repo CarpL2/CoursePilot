@@ -82,9 +82,9 @@ export function QuizView({ bvid, onWeaknessCountChange }: QuizViewProps) {
   }
 
   return (
-    <div className="mx-auto grid max-w-5xl grid-cols-1 divide-y divide-[#E5E7EB] px-8 py-7 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+    <div className="grid h-full grid-cols-1 divide-y divide-[#E5E7EB] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
       {/* Left: Active Quiz Sheet */}
-      <section className="pb-8 lg:col-span-7 lg:pr-8 lg:pb-0">
+      <section className="overflow-y-auto px-8 py-6 lg:col-span-7">
         <h2 className="text-[15px] font-semibold text-[#111827]">考点自测</h2>
         <p className="mt-0.5 text-[12.5px] text-[#6B7280]">
           依据真实课程片段出题检验掌握度，未通过的题目自动写入右侧薄弱点记忆。
@@ -173,7 +173,7 @@ export function QuizView({ bvid, onWeaknessCountChange }: QuizViewProps) {
       </section>
 
       {/* Right: Weakness Memory Review Checklist */}
-      <section className="pt-8 lg:col-span-5 lg:pt-0 lg:pl-8">
+      <section className="overflow-y-auto bg-[#FAFAFB] px-7 py-6 lg:col-span-5">
         <div className="flex items-center justify-between">
           <h2 className="text-[15px] font-semibold text-[#111827]">薄弱点回跳清单</h2>
           <div className="flex items-center gap-3 text-[12.5px]">

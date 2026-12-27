@@ -82,7 +82,7 @@ export function QaView({ bvid }: QaViewProps) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto px-8 py-7">
-        <div className="mx-auto max-w-[72ch]">
+        <div className="max-w-[74ch]">
           {turns.length === 0 ? (
             <div className="pt-10">
               <h2 className="text-[18px] font-semibold tracking-tight text-[#111827]">输入真题或疑问，定位到讲清那一秒</h2>
@@ -176,7 +176,7 @@ export function QaView({ bvid }: QaViewProps) {
 
       {/* Sticky Bottom Composer */}
       <div className="border-t border-[#E5E7EB] bg-white px-8 py-4">
-        <div className="mx-auto flex max-w-[72ch] items-end gap-3">
+        <div className="flex max-w-[74ch] items-end gap-3">
           <textarea
             value={query}
             onChange={(e) => setQuery(e.target.value)}

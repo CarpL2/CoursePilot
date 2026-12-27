@@ -787,6 +787,56 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
     }
 
     @Override
+    public synchronized Optional<SearchHit> findChunkHitById(long chunkId) {
+        String sql = """
+                SELECT
+                    c.id AS chunk_id,
+                    co.bvid AS bvid,
+                    co.title AS course_title,
+                    v.part_index AS part_index,
+                    v.title AS video_title,
+                    c.start_sec AS start_sec,
+                    c.end_sec AS end_sec,
+                    c.polished_text AS child_text,
+                    c.raw_text AS child_raw_text,
+                    COALESCE(p.polished_text, c.polished_text) AS parent_text
+                FROM chunks c
+                LEFT JOIN chunks p ON p.id = c.parent_id
+                JOIN videos v ON v.id = c.video_id
+                JOIN courses co ON co.id = v.course_id
+                WHERE c.id = ?
+                """;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, chunkId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    String bvid = rs.getString("bvid");
+                    int partIndex = rs.getInt("part_index");
+                    double startSec = rs.getDouble("start_sec");
+                    return Optional.of(new SearchHit(
+                            rs.getLong("chunk_id"),
+                            bvid,
+                            rs.getString("course_title"),
+                            partIndex,
+                            rs.getString("video_title"),
+                            startSec,
+                            rs.getDouble("end_sec"),
+                            1.0,
+                            rs.getString("child_text"),
+                            rs.getString("child_raw_text"),
+                            rs.getString("parent_text"),
+                            SearchHit.buildBilibiliJumpUrl(bvid, partIndex, startSec),
+                            List.of()
+                    ));
+                }
+                return Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to find chunk by id " + chunkId, e);
+        }
+    }
+
+    @Override
     public synchronized void saveCourseGlossary(long courseId, String glossaryJson) {
         String sql = """
                 INSERT INTO course_glossaries (course_id, glossary_json, updated_at)

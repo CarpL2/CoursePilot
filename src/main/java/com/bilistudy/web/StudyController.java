@@ -197,6 +197,11 @@ public class StudyController {
         return syllabusAlignmentService.importPdfSyllabus(bvid, courseTitle, filename, file.getBytes());
     }
 
+    @GetMapping("/syllabus/state")
+    public SyllabusAlignmentService.SyllabusState getSyllabusState(@RequestParam("bvid") String bvid) {
+        return syllabusAlignmentService.getCourseSyllabusState(bvid);
+    }
+
     @PostMapping("/syllabus/align")
     public SyllabusAlignmentService.AlignmentReport alignSyllabus(@RequestBody AlignRequest req) {
         return syllabusAlignmentService.alignCourse(req.bvid());
