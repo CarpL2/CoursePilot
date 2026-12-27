@@ -11,6 +11,7 @@ bilistudy:
   parent-window-sec: 300.0
   default-glossary-path: eval/glossary_sdd.json
   llm:
+    provider: ${BILISTUDY_LLM_PROVIDER:deepseek}
     base-url: ${BILISTUDY_LLM_BASE_URL:https://api.deepseek.com/v1}
     api-key: ${DEEPSEEK_API_KEY:}
     model: ${BILISTUDY_LLM_MODEL:deepseek-chat}
