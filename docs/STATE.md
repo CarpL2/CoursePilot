@@ -15,10 +15,10 @@
   - `EmbeddingClient` / `OpenAiCompatibleEmbeddingClient` / `FloatVectorCodec` + SQLite `chunk_embeddings`（Float32 BLOB）+ `HybridRetrievalService`（BM25 + Vector RRF 融合，故障自动降级纯 BM25 并记 `degraded=true`）；
   - 词法覆盖率门控将离线 Refusal Acc 从 `42.9%` 提升至 `100.0%`；
   - 3 组消融对比报告 `eval/runs/ablation-latest.md` / `.csv`：`MVP-Full` Recall@5 **`100.0%`**，术语漂移 **`100.0%`**，Citation Validity **`100.0%`**，Refusal Acc **`100.0%`**。
-- **Phase 4（异步摄取编排 + `weakness_memory` 长期记忆防假懂闭环 + 4-Tab Web 工作台，`mvn test` 22/22 通过）**：
+- **Phase 4（异步摄取编排 + `weakness_memory` 长期记忆防假懂闭环 + 独立 React 前端工程，`mvn test` 22/22 通过）**：
   - `AsyncIngestService`（有界线程池 + 状态机 `PENDING -> FETCHING -> INDEXING -> DONE/FAILED`）与 `GET /api/courses`、`POST /api/ingest/bili`、`GET /api/ingest/jobs/{jobId}`；
   - SQLite `weakness_memory` 表 + `QuizAndMemoryService`（基于课程证据出题 + 确定性绑定真实跳转秒数 + 批改 + 答错累加 `wrong_count` + 考前薄弱点回跳清单 + 标记掌握 `resolved`）；
-  - `src/main/resources/static/index.html` 升级为 `CoursePilot · 课航` 4-Tab 工作台。
+  - 独立现代前端工程 `frontend/`（React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + Lucide 图标），按 `frontend-design` / `ui-ux-pro-max` / `audit-ai-design-slop` 反 AI 味规范打造纯净极简桌面级工作台（含交互式课程砍时长时间轴与荧光高光标记），开发态代理 `/api -> localhost:8080`，生产构建自动输出至 `src/main/resources/static/`。
 
 ## 已踩坑与关键事实
 1. Windows 新版 Edge/Chrome 启用 App-Bound 加密，`yt-dlp --cookies-from-browser` 报 DPAPI 错误，统一使用本地 `www.bilibili.com_cookies.txt`（已被 `.gitignore` 忽略）。
