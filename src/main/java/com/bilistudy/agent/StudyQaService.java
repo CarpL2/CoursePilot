@@ -4,6 +4,7 @@ import com.bilistudy.config.LlmProperties;
 import com.bilistudy.model.SearchHit;
 import com.bilistudy.model.SyllabusItem;
 import com.bilistudy.model.WeaknessRecord;
+import com.bilistudy.retrieval.HybridRetrievalService;
 import com.bilistudy.runtime.CitationValidator;
 import com.bilistudy.runtime.EvidenceBundle;
 import com.bilistudy.runtime.EvidenceItem;
@@ -41,6 +42,7 @@ public class StudyQaService {
     private final LlmProperties llmProperties;
     private final ContextPlanner contextPlanner;
     private final ObjectMapper objectMapper;
+    private final HybridRetrievalService hybridRetrievalService;
 
     @Autowired
     public StudyQaService(
@@ -48,17 +50,29 @@ public class StudyQaService {
             LlmClient llmClient,
             LlmProperties llmProperties,
             ContextPlanner contextPlanner,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            HybridRetrievalService hybridRetrievalService
     ) {
         this.repository = repository;
         this.llmClient = llmClient;
         this.llmProperties = llmProperties;
         this.contextPlanner = contextPlanner;
         this.objectMapper = objectMapper;
+        this.hybridRetrievalService = hybridRetrievalService;
+    }
+
+    public StudyQaService(
+            StudyRepository repository,
+            LlmClient llmClient,
+            LlmProperties llmProperties,
+            HybridRetrievalService hybridRetrievalService
+    ) {
+        this(repository, llmClient, llmProperties, new ContextPlanner(llmClient, llmProperties, new ObjectMapper()),
+                new ObjectMapper(), hybridRetrievalService);
     }
 
     public StudyQaService(StudyRepository repository, LlmClient llmClient, LlmProperties llmProperties) {
-        this(repository, llmClient, llmProperties, new ContextPlanner(llmClient, llmProperties, new ObjectMapper()), new ObjectMapper());
+        this(repository, llmClient, llmProperties, null);
     }
 
     public record QaHistoryItem(
@@ -96,9 +110,16 @@ public class StudyQaService {
     public QaResponse answer(String query, String bvid, int topK) {
         long t0 = System.nanoTime();
         String effectiveBvid = normalizeScopeBvid(bvid);
-        ContextPlan plan = contextPlanner.planDeterministic(query, topK, llmProperties.maxContextChars());
+        String historyScope = effectiveBvid == null ? "ALL" : effectiveBvid;
+        List<StudyRepository.QaMessageRecord> recentHistory = loadRecentValidHistory(historyScope);
 
-        List<SearchHit> hits = repository.searchBm25(plan.rewrittenQuery(), plan.topK(), effectiveBvid);
+        ContextPlan plan = contextPlanner.planDeterministic(query, topK, llmProperties.maxContextChars());
+        String searchQuery = expandFollowUpQuery(query, plan.rewrittenQuery(), recentHistory);
+
+        List<SearchHit> hits = retrieveHits(searchQuery, plan.topK(), effectiveBvid);
+        if (hits.isEmpty() && !searchQuery.equals(plan.rewrittenQuery())) {
+            hits = retrieveHits(plan.rewrittenQuery(), plan.topK(), effectiveBvid);
+        }
         if (hits.isEmpty()) {
             double latencyMs = elapsedMs(t0);
             ContextPlan.ContextPipelineMetrics metrics = new ContextPlan.ContextPipelineMetrics(
@@ -138,7 +159,8 @@ public class StudyQaService {
         );
 
         String multiSourceContext = ContextAssembler.toMultiSourcePromptContext(bundle, syllabusContext, weaknessContext);
-        String userPrompt = "用户问题/真题：\n" + query + "\n\n" + multiSourceContext;
+        String historyBlock = formatHistoryBlock(query, recentHistory);
+        String userPrompt = historyBlock + "用户问题/真题：\n" + query + "\n\n" + multiSourceContext;
         LlmClient.Request req = LlmClient.Request.text(
                 List.of(LlmClient.Message.system(SYSTEM_PROMPT), LlmClient.Message.user(userPrompt)),
                 0.2,
@@ -318,6 +340,67 @@ public class StudyQaService {
             }
         }
         return false;
+    }
+
+    private List<SearchHit> retrieveHits(String query, int topK, String effectiveBvid) {
+        if (hybridRetrievalService != null) {
+            return hybridRetrievalService.search(query, topK, effectiveBvid).hits();
+        }
+        return repository.searchBm25(query, topK, effectiveBvid);
+    }
+
+    private List<StudyRepository.QaMessageRecord> loadRecentValidHistory(String scope) {
+        return repository.listQaMessages(scope, 4).stream()
+                .filter(m -> !m.refused())
+                .toList();
+    }
+
+    static boolean isFollowUpQuery(String query) {
+        if (query == null || query.isBlank()) {
+            return false;
+        }
+        String q = query.trim().toLowerCase(Locale.ROOT);
+        String[] markers = {
+                "它", "这个", "那个", "上述", "上面", "刚才", "前面", "那怎么", "那如何",
+                "怎么解决", "如何解决", "怎么破", "为什么会这样", "举个例子", "能再解释", "继续说", "还有呢", "详细说说"
+        };
+        for (String marker : markers) {
+            if (q.contains(marker)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static String expandFollowUpQuery(
+            String originalQuery,
+            String rewrittenQuery,
+            List<StudyRepository.QaMessageRecord> recentHistory
+    ) {
+        if (recentHistory == null || recentHistory.isEmpty() || !isFollowUpQuery(originalQuery)) {
+            return rewrittenQuery;
+        }
+        StudyRepository.QaMessageRecord last = recentHistory.get(recentHistory.size() - 1);
+        String prevQuery = last.query() == null ? "" : last.query().trim();
+        if (prevQuery.isEmpty()) {
+            return rewrittenQuery;
+        }
+        return prevQuery + " " + rewrittenQuery;
+    }
+
+    private static String formatHistoryBlock(String currentQuery, List<StudyRepository.QaMessageRecord> recentHistory) {
+        if (recentHistory == null || recentHistory.isEmpty() || !isFollowUpQuery(currentQuery)) {
+            return "";
+        }
+        int start = Math.max(0, recentHistory.size() - 2);
+        StringBuilder sb = new StringBuilder("【最近对话历史（仅用于理解追问指代，严禁当作 [E#] 视频证据引用）】\n");
+        for (int i = start; i < recentHistory.size(); i++) {
+            StudyRepository.QaMessageRecord m = recentHistory.get(i);
+            sb.append("Q: ").append(snippet(m.query(), 100)).append("\n");
+            sb.append("A: ").append(snippet(m.answer(), 160)).append("\n");
+        }
+        sb.append("\n");
+        return sb.toString();
     }
 
     static String normalizeScopeBvid(String bvid) {

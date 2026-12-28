@@ -7,7 +7,9 @@ import com.bilistudy.ingest.TerminologyPolisher;
 import com.bilistudy.model.IngestResult;
 import com.bilistudy.model.SearchHit;
 import com.bilistudy.model.SubtitleSegment;
+import com.bilistudy.retrieval.HybridRetrievalService;
 import com.bilistudy.storage.StudyRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -23,10 +25,21 @@ public class StudyIndexService {
 
     private final StudyRepository repository;
     private final StudyProperties properties;
+    private final HybridRetrievalService hybridRetrievalService;
 
-    public StudyIndexService(StudyRepository repository, StudyProperties properties) {
+    @Autowired
+    public StudyIndexService(
+            StudyRepository repository,
+            StudyProperties properties,
+            HybridRetrievalService hybridRetrievalService
+    ) {
         this.repository = repository;
         this.properties = properties;
+        this.hybridRetrievalService = hybridRetrievalService;
+    }
+
+    public StudyIndexService(StudyRepository repository, StudyProperties properties) {
+        this(repository, properties, null);
     }
 
     public IngestResult ingestSrtText(
@@ -88,6 +101,13 @@ public class StudyIndexService {
         StudyRepository.ReplaceCounts counts = repository.replaceVideoChunks(
                 videoId, bundle.parents(), bundle.children(), usePolishedForFts
         );
+        if (hybridRetrievalService != null) {
+            try {
+                hybridRetrievalService.indexVideoEmbeddings(videoId, usePolishedForFts);
+            } catch (Exception ignored) {
+                // Embedding API 不可用时静默降级为 BM25，不阻断字幕入库主链路
+            }
+        }
 
         return new IngestResult(
                 courseId,
@@ -102,6 +122,9 @@ public class StudyIndexService {
     }
 
     public List<SearchHit> search(String query, int topK, String bvid) {
+        if (hybridRetrievalService != null) {
+            return hybridRetrievalService.search(query, topK, bvid).hits();
+        }
         return repository.searchBm25(query, topK, bvid);
     }
 

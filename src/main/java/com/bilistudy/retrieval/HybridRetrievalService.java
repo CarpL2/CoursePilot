@@ -73,6 +73,22 @@ public class HybridRetrievalService {
         return search(query, topK, bvid, Mode.HYBRID);
     }
 
+    /**
+     * 仅检索早于指定分 P 的课程内容（partIndex < beforePartIndex），用于“前置概念追溯”。
+     */
+    public RetrievalResult searchBeforePart(String query, int topK, String bvid, int beforePartIndex) {
+        if (beforePartIndex <= 1) {
+            return new RetrievalResult(List.of(), false, "no_prior_part", 0.0);
+        }
+        int fetchK = Math.max(topK * 4, 12);
+        RetrievalResult raw = search(query, fetchK, bvid, Mode.HYBRID);
+        List<SearchHit> filtered = raw.hits().stream()
+                .filter(h -> h.partIndex() < beforePartIndex)
+                .limit(Math.max(1, topK))
+                .toList();
+        return new RetrievalResult(filtered, raw.degraded(), raw.modeUsed(), raw.latencyMs());
+    }
+
     public RetrievalResult search(String query, int topK, String bvid, Mode mode) {
         long t0 = System.nanoTime();
         int k = Math.max(1, topK);

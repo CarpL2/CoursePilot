@@ -3,12 +3,14 @@ package com.bilistudy.agent;
 import com.bilistudy.config.LlmProperties;
 import com.bilistudy.model.SearchHit;
 import com.bilistudy.model.WeaknessRecord;
+import com.bilistudy.retrieval.HybridRetrievalService;
 import com.bilistudy.runtime.EvidenceBundle;
 import com.bilistudy.runtime.EvidenceItem;
 import com.bilistudy.runtime.LlmClient;
 import com.bilistudy.storage.StudyRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -48,6 +50,22 @@ public class QuizAndMemoryService {
     private final LlmClient llmClient;
     private final LlmProperties llmProperties;
     private final ObjectMapper objectMapper;
+    private final HybridRetrievalService hybridRetrievalService;
+
+    @Autowired
+    public QuizAndMemoryService(
+            StudyRepository repository,
+            LlmClient llmClient,
+            LlmProperties llmProperties,
+            ObjectMapper objectMapper,
+            HybridRetrievalService hybridRetrievalService
+    ) {
+        this.repository = repository;
+        this.llmClient = llmClient;
+        this.llmProperties = llmProperties;
+        this.objectMapper = objectMapper;
+        this.hybridRetrievalService = hybridRetrievalService;
+    }
 
     public QuizAndMemoryService(
             StudyRepository repository,
@@ -55,10 +73,7 @@ public class QuizAndMemoryService {
             LlmProperties llmProperties,
             ObjectMapper objectMapper
     ) {
-        this.repository = repository;
-        this.llmClient = llmClient;
-        this.llmProperties = llmProperties;
-        this.objectMapper = objectMapper;
+        this(repository, llmClient, llmProperties, objectMapper, null);
     }
 
     public record QuizQuestion(
@@ -91,7 +106,9 @@ public class QuizAndMemoryService {
 
     public QuizGenerationResult generateQuiz(String bvid, String topic, int count) {
         int qCount = Math.max(1, Math.min(5, count));
-        List<SearchHit> hits = repository.searchBm25(topic, 4, bvid);
+        List<SearchHit> hits = hybridRetrievalService != null
+                ? hybridRetrievalService.search(topic, 4, bvid).hits()
+                : repository.searchBm25(topic, 4, bvid);
         if (hits.isEmpty()) {
             return new QuizGenerationResult(bvid, topic, false, List.of());
         }
