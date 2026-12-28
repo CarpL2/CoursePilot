@@ -62,6 +62,27 @@ public class PythonIngestWorker {
         return execute(cmd, timeout != null ? timeout : Duration.ofMinutes(3));
     }
 
+    /**
+     * 当 B 站课程无 AI 字幕时，降级下载音频并调用本地 faster-whisper 生成 JSON 字幕。
+     */
+    public WorkerResult transcribeWithWhisperFallback(String url, Path cookiesPath, Path outDir, Duration timeout) {
+        Path pythonExe = resolvePythonExecutable();
+        List<String> cmd = new ArrayList<>();
+        cmd.add(pythonExe.toString());
+        cmd.add("scripts/verify_bili.py");
+        cmd.add(url);
+        cmd.add("--whisper-only");
+        if (cookiesPath != null && Files.exists(cookiesPath)) {
+            cmd.add("--cookies");
+            cmd.add(cookiesPath.toString());
+        }
+        if (outDir != null) {
+            cmd.add("--out");
+            cmd.add(outDir.toString());
+        }
+        return execute(cmd, timeout != null ? timeout : Duration.ofMinutes(10));
+    }
+
     public WorkerResult execute(List<String> command, Duration timeout) {
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.environment().put("PYTHONUTF8", "1");

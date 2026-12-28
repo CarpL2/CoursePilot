@@ -1,9 +1,12 @@
 package com.bilistudy.service;
 
+import com.bilistudy.agent.GlossaryGeneratorService;
 import com.bilistudy.ingest.PythonIngestWorker;
 import com.bilistudy.ingest.TerminologyPolisher;
 import com.bilistudy.model.IngestResult;
 import com.bilistudy.storage.StudyRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -15,7 +18,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -56,18 +61,32 @@ public class AsyncIngestService {
     private final PythonIngestWorker worker;
     private final StudyIndexService indexService;
     private final StudyRepository repository;
+    private final GlossaryGeneratorService glossaryGeneratorService;
+    private final ObjectMapper objectMapper;
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
     private final ConcurrentHashMap<String, IngestJob> jobs = new ConcurrentHashMap<>();
 
     @Autowired
-    public AsyncIngestService(PythonIngestWorker worker, StudyIndexService indexService, StudyRepository repository) {
+    public AsyncIngestService(
+            PythonIngestWorker worker,
+            StudyIndexService indexService,
+            StudyRepository repository,
+            GlossaryGeneratorService glossaryGeneratorService,
+            ObjectMapper objectMapper
+    ) {
         this.worker = worker;
         this.indexService = indexService;
         this.repository = repository;
+        this.glossaryGeneratorService = glossaryGeneratorService;
+        this.objectMapper = objectMapper;
+    }
+
+    public AsyncIngestService(PythonIngestWorker worker, StudyIndexService indexService, StudyRepository repository) {
+        this(worker, indexService, repository, null, new ObjectMapper());
     }
 
     public AsyncIngestService(PythonIngestWorker worker, StudyIndexService indexService) {
-        this(worker, indexService, null);
+        this(worker, indexService, null, null, new ObjectMapper());
     }
 
     public IngestJob submitBilibiliUrl(String url, String courseTitle, Path cookiesPath, Path subtitleDirOverride) {
@@ -144,19 +163,37 @@ public class AsyncIngestService {
                 return;
             }
 
-            update(jobId, JobState.INDEXING, "字幕拉取完成，正在解析纠偏并写入 SQLite 索引...", 0);
+            update(jobId, JobState.INDEXING, "元数据拉取完成，正在检查字幕并构建索引...", 0);
             List<Path> subtitleFiles = discoverSubtitleFiles(bvid, subtitleDirOverride);
             if (subtitleFiles.isEmpty()) {
-                update(jobId, JobState.FAILED, "未找到可用的 .srt/.json 字幕文件（请检查本地 cookies.txt 是否有效）", 0);
-                return;
+                update(jobId, JobState.FETCHING, "未检测到 B 站 AI 字幕，正在自动降级调用本地 Whisper 转写音频...", 0);
+                PythonIngestWorker.WorkerResult whisperRes = worker.transcribeWithWhisperFallback(
+                        url, cookiesPath, targetOutDir, Duration.ofMinutes(10)
+                );
+                if (whisperRes.isSuccess()) {
+                    subtitleFiles = discoverSubtitleFiles(bvid, subtitleDirOverride);
+                }
+                if (subtitleFiles.isEmpty()) {
+                    String tail = summarizeTail(whisperRes.output(), 180);
+                    update(jobId, JobState.FAILED,
+                            "未找到可用 AI 字幕且 Whisper 降级失败" + (tail.isEmpty() ? "" : ": " + tail), 0);
+                    return;
+                }
             }
 
-            TerminologyPolisher polisher = indexService.loadDefaultPolisher();
+            CourseMetaInfo meta = loadMetadataIfPresent(targetOutDir);
+            String resolvedCourseTitle = (courseTitle == null || courseTitle.isBlank() || courseTitle.equals(bvid))
+                    && !meta.courseTitle().isBlank()
+                    ? meta.courseTitle()
+                    : courseTitle;
+
+            TerminologyPolisher polisher = resolveCoursePolisher(bvid, resolvedCourseTitle, meta.partTitles());
             int indexed = 0;
             for (Path sub : subtitleFiles) {
                 int partIdx = extractPartIndex(sub.getFileName().toString(), indexed + 1);
+                String partTitle = meta.partTitles().getOrDefault(partIdx, "P" + partIdx + " " + resolvedCourseTitle);
                 IngestResult res = indexService.ingestSubtitleFile(
-                        bvid, courseTitle, partIdx, "P" + partIdx + " " + courseTitle, sub, polisher, true
+                        bvid, resolvedCourseTitle, partIdx, partTitle, sub, polisher, true
                 );
                 if (res.childCount() > 0) {
                     indexed++;
@@ -166,6 +203,65 @@ public class AsyncIngestService {
         } catch (Exception e) {
             update(jobId, JobState.FAILED, "异步入库异常: " + e.getMessage(), 0);
         }
+    }
+
+    private record CourseMetaInfo(String courseTitle, Map<Integer, String> partTitles) {
+    }
+
+    CourseMetaInfo loadMetadataIfPresent(Path outDir) {
+        if (outDir == null) {
+            return new CourseMetaInfo("", Map.of());
+        }
+        Path metaFile = outDir.resolve("metadata.json");
+        if (!Files.exists(metaFile)) {
+            return new CourseMetaInfo("", Map.of());
+        }
+        try {
+            JsonNode root = objectMapper.readTree(metaFile.toFile());
+            String title = root.path("title").asText("").trim();
+            Map<Integer, String> partTitles = new LinkedHashMap<>();
+            JsonNode entries = root.path("entries");
+            if (entries.isArray() && !entries.isEmpty()) {
+                int idx = 1;
+                for (JsonNode entry : entries) {
+                    String pt = entry.path("title").asText("").trim();
+                    if (!pt.isEmpty()) {
+                        partTitles.put(idx, pt);
+                    }
+                    idx++;
+                }
+            } else if (!title.isEmpty()) {
+                partTitles.put(1, title);
+            }
+            return new CourseMetaInfo(title, partTitles);
+        } catch (Exception e) {
+            return new CourseMetaInfo("", Map.of());
+        }
+    }
+
+    private TerminologyPolisher resolveCoursePolisher(
+            String bvid,
+            String courseTitle,
+            Map<Integer, String> partTitles
+    ) throws IOException {
+        if (glossaryGeneratorService != null) {
+            if (repository != null) {
+                Optional<Long> existingId = repository.findCourseIdByBvid(bvid);
+                if (existingId.isPresent() && repository.loadCourseGlossary(existingId.get()).isPresent()) {
+                    return glossaryGeneratorService.loadCached(existingId.get());
+                }
+            }
+            List<String> hints = new ArrayList<>();
+            hints.add("课程标题：" + courseTitle);
+            partTitles.entrySet().stream()
+                    .limit(12)
+                    .forEach(e -> hints.add("P" + e.getKey() + "：" + e.getValue()));
+            TerminologyPolisher generated = glossaryGeneratorService.generateAndCache(bvid, hints);
+            if (!generated.isEmpty()) {
+                return generated;
+            }
+        }
+        return indexService.loadDefaultPolisher();
     }
 
     private void update(String jobId, JobState state, String msg, int indexedParts) {

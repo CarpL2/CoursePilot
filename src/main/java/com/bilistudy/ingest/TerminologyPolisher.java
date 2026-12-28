@@ -74,6 +74,10 @@ public final class TerminologyPolisher {
         return new TerminologyPolisher(Map.of());
     }
 
+    public boolean isEmpty() {
+        return rules.isEmpty();
+    }
+
     public static TerminologyPolisher fromJson(Path path) throws IOException {
         Map<String, List<String>> data = OBJECT_MAPPER.readValue(
                 path.toFile(),

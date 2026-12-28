@@ -212,6 +212,41 @@ def extract_slides(
     return frames
 
 
+def whisper_fallback_transcribe(
+    yt_dlp: str, url: str, cookie_args: list[str], proxy_args: list[str], out_dir: Path
+) -> Path | None:
+    audio_dir = out_dir / "audio"
+    sub_dir = out_dir / "subs"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    sub_dir.mkdir(parents=True, exist_ok=True)
+
+    bvid_match = re.search(r"(BV[0-9A-Za-z]{10})", url)
+    bvid = bvid_match.group(1) if bvid_match else "video"
+    part_match = re.search(r"[?&]p=(\d+)", url)
+    part_idx = int(part_match.group(1)) if part_match else 1
+
+    audio_path = audio_dir / f"{bvid}_p{part_idx}.m4a"
+    if not audio_path.exists() or audio_path.stat().st_size == 0:
+        dl_cmd = [
+            yt_dlp,
+            "--no-playlist",
+            "-f",
+            "ba[ext=m4a]/ba/worst",
+            *proxy_args,
+            *cookie_args,
+            "-o",
+            str(audio_path),
+            url,
+        ]
+        run_cmd(dl_cmd)
+
+    out_json = sub_dir / f"{bvid}_p{part_idx}.whisper.json"
+    transcribe_script = Path(__file__).with_name("transcribe_local.py")
+    tr_cmd = [sys.executable, str(transcribe_script), str(audio_path), "--out", str(out_json)]
+    run_cmd(tr_cmd)
+    return out_json if out_json.exists() else None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="验证 B站 课程视频元数据、字幕与翻页抽帧")
     parser.add_argument("url", help="B站视频链接（如 https://www.bilibili.com/video/BVxxxx）")
@@ -222,6 +257,7 @@ def main() -> None:
     parser.add_argument("--max-duration", type=int, default=300, help="抽帧验证最多下载前 N 秒（默认 300s，0 表示全片）")
     parser.add_argument("--out", default="data/verify", help="输出目录")
     parser.add_argument("--max-parts", type=int, default=1, help="多 P 课程最多拉取前 N 集（0 表示全部分 P，已下载自动跳过）")
+    parser.add_argument("--whisper-only", action="store_true", help="跳过字幕抓取，直接下载音频并调用本地 Whisper 转写")
     parser.add_argument("--use-proxy", action="store_true", help="强制走系统代理（默认对 bilibili.com 直连）")
     args = parser.parse_args()
 
@@ -232,6 +268,10 @@ def main() -> None:
     yt_dlp = str(venv_ytdlp) if venv_ytdlp.exists() else "yt-dlp"
     cookie_args = build_cookie_args(args.browser, args.cookies)
     proxy_args = [] if args.use_proxy else ["--proxy", ""]
+
+    if args.whisper_only:
+        whisper_fallback_transcribe(yt_dlp, args.url, cookie_args, proxy_args, out_dir)
+        return
 
     info = inspect_metadata(yt_dlp, args.url, cookie_args, proxy_args, out_dir)
     download_subtitles(yt_dlp, args.url, cookie_args, proxy_args, out_dir, info=info, max_parts=args.max_parts)
