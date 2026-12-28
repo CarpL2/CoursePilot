@@ -1,13 +1,15 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Play, Check, Loader2, RotateCcw } from 'lucide-react'
 import { api, type GradeResult, type QuizQuestion, type WeaknessRecord } from '../api'
+import { parseBilibiliJumpUrl, type VideoClip } from './VideoDockPlayer'
 
 interface QuizViewProps {
   bvid: string
   onWeaknessCountChange: (count: number) => void
+  onPlayClip: (clip: VideoClip) => void
 }
 
-export function QuizView({ bvid, onWeaknessCountChange }: QuizViewProps) {
+export function QuizView({ bvid, onWeaknessCountChange, onPlayClip }: QuizViewProps) {
   const [topic, setTopic] = useState('Vibe Coding 与 SDD')
   const [questions, setQuestions] = useState<QuizQuestion[]>([])
   const [answers, setAnswers] = useState<Record<number, string>>({})
@@ -121,15 +123,25 @@ export function QuizView({ bvid, onWeaknessCountChange }: QuizViewProps) {
                     <span className="tabular mr-2 font-mono text-[#6B7280]">{idx + 1}.</span>
                     {q.question}
                   </div>
-                  <a
-                    href={q.jumpUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="tabular inline-flex shrink-0 items-center gap-1 font-mono text-[12px] text-[#1E40AF] hover:underline"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const parsed = parseBilibiliJumpUrl(q.jumpUrl, bvid)
+                      if (parsed) {
+                        onPlayClip({
+                          ...parsed,
+                          title: q.topic,
+                          subtitle: q.timeRange,
+                          transcript: `题目：${q.question}\n参考要点：${q.expectedPoints}`,
+                          jumpUrl: q.jumpUrl,
+                        })
+                      }
+                    }}
+                    className="tabular inline-flex shrink-0 cursor-pointer items-center gap-1 font-mono text-[12px] text-[#1E40AF] hover:underline"
                   >
                     <Play className="h-3 w-3 fill-current" />
                     {q.timeRange}
-                  </a>
+                  </button>
                 </div>
 
                 <textarea
@@ -220,15 +232,25 @@ export function QuizView({ bvid, onWeaknessCountChange }: QuizViewProps) {
                 <p className="mt-1 text-[12px] text-[#6B7280]">要点：{w.expectedPoints}</p>
                 <div className="mt-2.5 flex items-center justify-between">
                   {w.jumpUrl ? (
-                    <a
-                      href={w.jumpUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded bg-[#FEF08A]/70 px-2 py-0.5 text-[12px] font-medium text-[#111827] hover:bg-[#FEF08A]"
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const parsed = parseBilibiliJumpUrl(w.jumpUrl, bvid)
+                        if (parsed) {
+                          onPlayClip({
+                            ...parsed,
+                            title: `薄弱点：${w.topic}`,
+                            subtitle: `历史错 ${w.wrongCount} 次`,
+                            transcript: `自测题：${w.question}\n得分要点：${w.expectedPoints}`,
+                            jumpUrl: w.jumpUrl,
+                          })
+                        }
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded bg-[#FEF08A]/70 px-2 py-0.5 text-[12px] font-medium text-[#111827] hover:bg-[#FEF08A]"
                     >
                       <Play className="h-3 w-3 fill-[#1E40AF] text-[#1E40AF]" />
                       回看漏听片段
-                    </a>
+                    </button>
                   ) : (
                     <span />
                   )}

@@ -1,10 +1,12 @@
 import { useState, useRef, useEffect } from 'react'
 import { Send, Play, ShieldCheck, ShieldAlert, Loader2, Layers, BookOpen } from 'lucide-react'
 import { api, formatClock, type QaResponse } from '../api'
+import type { VideoClip } from './VideoDockPlayer'
 
 interface QaViewProps {
   bvid: string
   courseTitle: string
+  onPlayClip: (clip: VideoClip) => void
 }
 
 interface Turn {
@@ -56,7 +58,7 @@ function renderFormattedText(text: string) {
   })
 }
 
-export function QaView({ bvid, courseTitle }: QaViewProps) {
+export function QaView({ bvid, courseTitle, onPlayClip }: QaViewProps) {
   const [scope, setScope] = useState<'current' | 'all'>('current')
   const [query, setQuery] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
@@ -212,13 +214,23 @@ export function QaView({ bvid, courseTitle }: QaViewProps) {
                       {turn.response.citations.length > 0 && (
                         <div className="mt-4 flex flex-wrap items-center gap-2">
                           {turn.response.citations.map((c) => (
-                            <a
+                            <button
                               key={`${c.id}-${c.chunkId}`}
-                              href={c.jumpUrl}
-                              target="_blank"
-                              rel="noreferrer"
+                              type="button"
+                              onClick={() =>
+                                onPlayClip({
+                                  bvid: c.bvid || bvid,
+                                  partIndex: c.partIndex,
+                                  startSec: c.startSec,
+                                  endSec: c.endSec,
+                                  title: `[${c.id}] ${turn.query}`,
+                                  subtitle: c.videoTitle,
+                                  transcript: c.childText,
+                                  jumpUrl: c.jumpUrl,
+                                })
+                              }
                               title={c.childText}
-                              className="tabular inline-flex items-center gap-1.5 rounded border border-[#E5E7EB] bg-[#FEF08A]/55 px-2.5 py-1 font-mono text-[12px] font-medium text-[#111827] hover:border-[#1E40AF] hover:bg-[#FEF08A]"
+                              className="tabular inline-flex cursor-pointer items-center gap-1.5 rounded border border-[#E5E7EB] bg-[#FEF08A]/55 px-2.5 py-1 font-mono text-[12px] font-medium text-[#111827] hover:border-[#1E40AF] hover:bg-[#FEF08A]"
                             >
                               <Play className="h-3 w-3 fill-[#1E40AF] text-[#1E40AF]" />
                               <span>[{c.id}]</span>
@@ -226,7 +238,7 @@ export function QaView({ bvid, courseTitle }: QaViewProps) {
                               <span>
                                 P{c.partIndex} {formatClock(c.startSec)}
                               </span>
-                            </a>
+                            </button>
                           ))}
                         </div>
                       )}

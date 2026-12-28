@@ -6,6 +6,7 @@ import { ExamOverviewView } from './components/ExamOverviewView'
 import { SyllabusView } from './components/SyllabusView'
 import { QaView } from './components/QaView'
 import { QuizView } from './components/QuizView'
+import { VideoDockPlayer, type VideoClip } from './components/VideoDockPlayer'
 
 type Mode = 'overview' | 'syllabus' | 'qa' | 'quiz'
 
@@ -17,6 +18,11 @@ export default function App() {
   const [activeTitle, setActiveTitle] = useState('从 Vibe Coding 到 SDD')
   const [weakCount, setWeakCount] = useState(0)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [activeClip, setActiveClip] = useState<VideoClip | null>(null)
+
+  const handlePlayClip = useCallback((clip: VideoClip) => {
+    setActiveClip({ ...clip, nonce: Date.now() })
+  }, [])
 
   const refreshCourses = useCallback(async () => {
     try {
@@ -217,22 +223,35 @@ export default function App() {
           )}
         </header>
 
-        <main className="min-h-0 flex-1 overflow-hidden">
-          {mode === 'overview' && (
-            <ExamOverviewView
-              onSelectCourse={(bv, title, nextMode) => {
-                setActiveBvid(bv)
-                setActiveTitle(title)
-                setMode(nextMode)
-              }}
-              onCoursesChanged={refreshCourses}
-              onOpenImport={() => setDrawerOpen(true)}
-            />
-          )}
-          {mode === 'syllabus' && <SyllabusView bvid={activeBvid} courseTitle={activeTitle} />}
-          {mode === 'qa' && <QaView bvid={activeBvid} courseTitle={activeTitle} />}
-          {mode === 'quiz' && <QuizView bvid={activeBvid} onWeaknessCountChange={setWeakCount} />}
-        </main>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+          <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
+            {mode === 'overview' && (
+              <ExamOverviewView
+                onSelectCourse={(bv, title, nextMode) => {
+                  setActiveBvid(bv)
+                  setActiveTitle(title)
+                  setMode(nextMode)
+                }}
+                onCoursesChanged={refreshCourses}
+                onOpenImport={() => setDrawerOpen(true)}
+                onPlayClip={handlePlayClip}
+              />
+            )}
+            {mode === 'syllabus' && (
+              <SyllabusView bvid={activeBvid} courseTitle={activeTitle} onPlayClip={handlePlayClip} />
+            )}
+            {mode === 'qa' && <QaView bvid={activeBvid} courseTitle={activeTitle} onPlayClip={handlePlayClip} />}
+            {mode === 'quiz' && (
+              <QuizView bvid={activeBvid} onWeaknessCountChange={setWeakCount} onPlayClip={handlePlayClip} />
+            )}
+          </main>
+
+          <VideoDockPlayer
+            clip={activeClip}
+            onClose={() => setActiveClip(null)}
+            onReplay={() => setActiveClip((prev) => (prev ? { ...prev, nonce: Date.now() } : null))}
+          />
+        </div>
       </div>
 
       <ImportDrawer

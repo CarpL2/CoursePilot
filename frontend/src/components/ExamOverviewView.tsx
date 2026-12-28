@@ -1,11 +1,13 @@
 import { useEffect, useState, useCallback } from 'react'
 import { Calendar, Play, Trash2, Check, ArrowRight, Plus, Loader2 } from 'lucide-react'
 import { api, formatDuration, type ExamOverviewResponse } from '../api'
+import { parseBilibiliJumpUrl, type VideoClip } from './VideoDockPlayer'
 
 interface ExamOverviewViewProps {
   onSelectCourse: (bvid: string, title: string, nextMode: 'syllabus' | 'qa') => void
   onCoursesChanged: () => void
   onOpenImport: () => void
+  onPlayClip: (clip: VideoClip) => void
 }
 
 function formatDaysLeft(daysLeft: number | null) {
@@ -17,7 +19,7 @@ function formatDaysLeft(daysLeft: number | null) {
   return { text: `剩 ${daysLeft} 天`, tone: 'text-[#374151]' }
 }
 
-export function ExamOverviewView({ onSelectCourse, onCoursesChanged, onOpenImport }: ExamOverviewViewProps) {
+export function ExamOverviewView({ onSelectCourse, onCoursesChanged, onOpenImport, onPlayClip }: ExamOverviewViewProps) {
   const [data, setData] = useState<ExamOverviewResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
@@ -282,15 +284,25 @@ export function ExamOverviewView({ onSelectCourse, onCoursesChanged, onOpenImpor
                   <p className="mt-1 text-[12px] text-[#6B7280]">要点：{w.expectedPoints}</p>
                   <div className="mt-2.5 flex items-center justify-between">
                     {w.jumpUrl ? (
-                      <a
-                        href={w.jumpUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded bg-[#FEF08A]/70 px-2 py-0.5 font-mono text-[11.5px] font-medium text-[#111827] hover:bg-[#FEF08A]"
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const parsed = parseBilibiliJumpUrl(w.jumpUrl, w.bvid)
+                          if (parsed) {
+                            onPlayClip({
+                              ...parsed,
+                              title: `${w.courseTitle} · ${w.topic}`,
+                              subtitle: `历史错 ${w.wrongCount} 次`,
+                              transcript: `自测题：${w.question}\n得分要点：${w.expectedPoints}`,
+                              jumpUrl: w.jumpUrl,
+                            })
+                          }
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded bg-[#FEF08A]/70 px-2 py-0.5 font-mono text-[11.5px] font-medium text-[#111827] hover:bg-[#FEF08A]"
                       >
                         <Play className="h-3 w-3 fill-[#1E40AF] text-[#1E40AF]" />
                         回看讲解
-                      </a>
+                      </button>
                     ) : (
                       <span />
                     )}

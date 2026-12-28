@@ -8,10 +8,12 @@ import {
   type AlignedTopicView,
   type PrereqTraceResult,
 } from '../api'
+import type { VideoClip } from './VideoDockPlayer'
 
 interface SyllabusViewProps {
   bvid: string
   courseTitle: string
+  onPlayClip: (clip: VideoClip) => void
 }
 
 const DEFAULT_SYLLABUS = `# 期末考纲
@@ -19,7 +21,7 @@ const DEFAULT_SYLLABUS = `# 期末考纲
 - AI 编程工具链：Codex 与 Claude Code 在实战中的定位
 - Raft 一致性算法：领导者选举与日志复制`
 
-export function SyllabusView({ bvid, courseTitle }: SyllabusViewProps) {
+export function SyllabusView({ bvid, courseTitle, onPlayClip }: SyllabusViewProps) {
   const [syllabusText, setSyllabusText] = useState(DEFAULT_SYLLABUS)
   const [savedItemCount, setSavedItemCount] = useState(0)
   const [filter, setFilter] = useState<'all' | 'must_watch' | 'optional' | 'not_covered'>('all')
@@ -246,16 +248,26 @@ export function SyllabusView({ bvid, courseTitle }: SyllabusViewProps) {
                     const widthPct = Math.max(2.5, ((seg.ev.endSec - seg.ev.startSec) / totalSec) * 100)
                     const isHovered = hoveredId === seg.syllabusItemId
                     return (
-                      <a
+                      <button
                         key={seg.key}
-                        href={seg.ev.jumpUrl}
-                        target="_blank"
-                        rel="noreferrer"
+                        type="button"
+                        onClick={() =>
+                          onPlayClip({
+                            bvid: seg.ev.bvid || bvid,
+                            partIndex: seg.ev.partIndex,
+                            startSec: seg.ev.startSec,
+                            endSec: seg.ev.endSec,
+                            title: seg.topic,
+                            subtitle: `${seg.role === 'example' ? '例题演练' : '概念讲解'} · ${seg.ev.videoTitle}`,
+                            transcript: seg.ev.childText,
+                            jumpUrl: seg.ev.jumpUrl,
+                          })
+                        }
                         onMouseEnter={() => setHoveredId(seg.syllabusItemId)}
                         onMouseLeave={() => setHoveredId(null)}
                         title={`${seg.topic} [${seg.role === 'example' ? '例题' : '概念'}] (P${seg.ev.partIndex} ${formatClock(seg.ev.startSec)}-${formatClock(seg.ev.endSec)})`}
                         style={{ left: `${leftPct}%`, width: `${Math.min(100 - leftPct, widthPct)}%` }}
-                        className={`absolute top-0 bottom-0 block border-x transition-colors ${
+                        className={`absolute top-0 bottom-0 block cursor-pointer border-x transition-colors ${
                           seg.verdict === 'must_watch'
                             ? isHovered
                               ? 'border-[#1E40AF] bg-[#FDE047]'
@@ -337,13 +349,23 @@ export function SyllabusView({ bvid, courseTitle }: SyllabusViewProps) {
                         {segments.length > 0 ? (
                           <>
                             {segments.map((seg) => (
-                              <a
+                              <button
                                 key={`${it.syllabusItemId}-${seg.evidence.chunkId}`}
-                                href={seg.evidence.jumpUrl}
-                                target="_blank"
-                                rel="noreferrer"
+                                type="button"
+                                onClick={() =>
+                                  onPlayClip({
+                                    bvid: seg.evidence.bvid || bvid,
+                                    partIndex: seg.evidence.partIndex,
+                                    startSec: seg.evidence.startSec,
+                                    endSec: seg.evidence.endSec,
+                                    title: it.topic,
+                                    subtitle: `${seg.role === 'example' ? '例题演练' : '概念讲解'} · ${seg.evidence.videoTitle}`,
+                                    transcript: seg.evidence.childText,
+                                    jumpUrl: seg.evidence.jumpUrl,
+                                  })
+                                }
                                 title={seg.evidence.childText}
-                                className={`tabular inline-flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[12px] font-medium transition-colors ${
+                                className={`tabular inline-flex cursor-pointer items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[12px] font-medium transition-colors ${
                                   seg.role === 'example'
                                     ? 'border-[#BFDBFE] bg-[#EFF6FF] text-[#1E40AF] hover:border-[#1E40AF]'
                                     : 'border-[#D1D5DB] bg-white text-[#1E40AF] hover:border-[#1E40AF] hover:bg-[#EFF6FF]'
@@ -356,7 +378,7 @@ export function SyllabusView({ bvid, courseTitle }: SyllabusViewProps) {
                                 <span>
                                   P{seg.evidence.partIndex} {formatClock(seg.evidence.startSec)}
                                 </span>
-                              </a>
+                              </button>
                             ))}
                             <button
                               type="button"
@@ -410,15 +432,25 @@ export function SyllabusView({ bvid, courseTitle }: SyllabusViewProps) {
                                   <p className="mt-0.5 text-[12px] leading-relaxed text-[#4B5563]">{p.explanation}</p>
                                 </div>
                                 {p.evidence ? (
-                                  <a
-                                    href={p.evidence.jumpUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="tabular inline-flex shrink-0 items-center gap-1 rounded bg-[#FEF08A]/80 px-2 py-0.5 font-mono text-[11.5px] font-medium text-[#111827] hover:bg-[#FEF08A]"
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onPlayClip({
+                                        bvid: p.evidence!.bvid || bvid,
+                                        partIndex: p.evidence!.partIndex,
+                                        startSec: p.evidence!.startSec,
+                                        endSec: p.evidence!.endSec,
+                                        title: `前置概念：${p.term}`,
+                                        subtitle: p.evidence!.videoTitle,
+                                        transcript: p.evidence!.childText,
+                                        jumpUrl: p.evidence!.jumpUrl,
+                                      })
+                                    }
+                                    className="tabular inline-flex shrink-0 cursor-pointer items-center gap-1 rounded bg-[#FEF08A]/80 px-2 py-0.5 font-mono text-[11.5px] font-medium text-[#111827] hover:bg-[#FEF08A]"
                                   >
                                     <Play className="h-3 w-3 fill-[#1E40AF] text-[#1E40AF]" />
                                     补 P{p.evidence.partIndex} {formatClock(p.evidence.startSec)}
-                                  </a>
+                                  </button>
                                 ) : (
                                   <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-[#9CA3AF]">
                                     <BookOpen className="h-3 w-3" />
