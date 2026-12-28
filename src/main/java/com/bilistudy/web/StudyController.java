@@ -96,6 +96,9 @@ public class StudyController {
     public record AlignRequest(String bvid) {
     }
 
+    public record PrereqTraceRequest(String bvid, long chunkId) {
+    }
+
     public record GlossaryGenerateRequest(String bvid, List<String> contextHints) {
     }
 
@@ -329,6 +332,11 @@ public class StudyController {
     @PostMapping("/syllabus/align")
     public SyllabusAlignmentService.AlignmentReport alignSyllabus(@RequestBody AlignRequest req) {
         return syllabusAlignmentService.alignCourse(req.bvid());
+    }
+
+    @PostMapping("/prereq/trace")
+    public SyllabusAlignmentService.PrereqTraceResult tracePrerequisites(@RequestBody PrereqTraceRequest req) {
+        return syllabusAlignmentService.tracePrerequisites(req.bvid(), req.chunkId());
     }
 
     @DeleteMapping("/syllabus")

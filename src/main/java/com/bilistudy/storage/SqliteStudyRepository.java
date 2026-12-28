@@ -128,7 +128,8 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
                     chunk_id INTEGER REFERENCES chunks(id) ON DELETE SET NULL,
                     relevance REAL DEFAULT 0,
                     verdict TEXT NOT NULL,
-                    reason TEXT DEFAULT ''
+                    reason TEXT DEFAULT '',
+                    segment_role TEXT DEFAULT 'concept'
                 )
                 """,
                 "CREATE INDEX IF NOT EXISTS idx_alignments_syllabus ON alignments(syllabus_item_id)",
@@ -206,6 +207,7 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
                 stmt.execute(sql);
             }
             ensureColumnExists(stmt, "courses", "exam_date", "TEXT DEFAULT ''");
+            ensureColumnExists(stmt, "alignments", "segment_role", "TEXT DEFAULT 'concept'");
             ensureColumnExists(stmt, "agent_traces", "tokens_in", "INTEGER DEFAULT 0");
             ensureColumnExists(stmt, "agent_traces", "tokens_out", "INTEGER DEFAULT 0");
         }
@@ -821,8 +823,8 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
                 del.executeUpdate();
             }
             String ins = """
-                    INSERT INTO alignments (syllabus_item_id, chunk_id, relevance, verdict, reason)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO alignments (syllabus_item_id, chunk_id, relevance, verdict, reason, segment_role)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """;
             try (PreparedStatement ps = conn.prepareStatement(ins)) {
                 for (AlignmentRecord rec : records) {
@@ -835,6 +837,7 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
                     ps.setDouble(3, rec.relevance());
                     ps.setString(4, rec.verdict());
                     ps.setString(5, rec.reason() == null ? "" : rec.reason());
+                    ps.setString(6, rec.segmentRole() == null ? AlignmentRecord.ROLE_CONCEPT : rec.segmentRole());
                     ps.executeUpdate();
                 }
             }
@@ -858,7 +861,8 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
     @Override
     public synchronized List<AlignmentRecord> listAlignments(long courseId) {
         String sql = """
-                SELECT a.id, a.syllabus_item_id, a.chunk_id, a.relevance, a.verdict, a.reason
+                SELECT a.id, a.syllabus_item_id, a.chunk_id, a.relevance, a.verdict, a.reason,
+                       COALESCE(a.segment_role, 'concept') AS segment_role
                 FROM alignments a
                 JOIN syllabus_items s ON s.id = a.syllabus_item_id
                 WHERE s.course_id = ?
@@ -877,7 +881,8 @@ public class SqliteStudyRepository implements StudyRepository, AutoCloseable {
                             chunkId,
                             rs.getDouble("relevance"),
                             rs.getString("verdict"),
-                            rs.getString("reason")
+                            rs.getString("reason"),
+                            rs.getString("segment_role")
                     ));
                 }
             }
