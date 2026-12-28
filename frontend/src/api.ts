@@ -122,6 +122,11 @@ export interface SyllabusState {
   lastReport: AlignmentReport | null
 }
 
+export interface AlignedSegment {
+  role: 'concept' | 'example'
+  evidence: EvidenceItem
+}
+
 export interface AlignedTopicView {
   syllabusItemId: number
   pageRef: string
@@ -130,6 +135,22 @@ export interface AlignedTopicView {
   relevance: number
   reason: string
   matchedEvidence: EvidenceItem | null
+  matchedSegments?: AlignedSegment[]
+}
+
+export interface PrereqItem {
+  term: string
+  sourceType: 'in_course' | 'external'
+  explanation: string
+  evidence: EvidenceItem | null
+}
+
+export interface PrereqTraceResult {
+  bvid: string
+  currentPartIndex: number
+  chunkId: number
+  prerequisites: PrereqItem[]
+  degraded: boolean
 }
 
 export interface AlignmentReport {
@@ -267,6 +288,12 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bvid }),
+    }),
+  tracePrerequisites: (bvid: string, chunkId: number) =>
+    requestJson<PrereqTraceResult>('/api/prereq/trace', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bvid, chunkId }),
     }),
   getSyllabusState: (bvid: string) =>
     requestJson<SyllabusState>(`/api/syllabus/state?bvid=${encodeURIComponent(bvid)}`),

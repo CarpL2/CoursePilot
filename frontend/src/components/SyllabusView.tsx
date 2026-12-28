@@ -1,6 +1,13 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Upload, Play, Trash2, Loader2 } from 'lucide-react'
-import { api, formatClock, formatDuration, type AlignmentReport, type AlignedTopicView } from '../api'
+import { Upload, Play, Trash2, Loader2, GitBranch, BookOpen } from 'lucide-react'
+import {
+  api,
+  formatClock,
+  formatDuration,
+  type AlignmentReport,
+  type AlignedTopicView,
+  type PrereqTraceResult,
+} from '../api'
 
 interface SyllabusViewProps {
   bvid: string
@@ -21,6 +28,9 @@ export function SyllabusView({ bvid, courseTitle }: SyllabusViewProps) {
   const [statusNote, setStatusNote] = useState('')
   const [report, setReport] = useState<AlignmentReport | null>(null)
 
+  const [prereqLoadingId, setPrereqLoadingId] = useState<number | null>(null)
+  const [prereqMap, setPrereqMap] = useState<Record<number, PrereqTraceResult>>({})
+
   const loadState = useCallback(async () => {
     try {
       const st = await api.getSyllabusState(bvid)
@@ -32,6 +42,7 @@ export function SyllabusView({ bvid, courseTitle }: SyllabusViewProps) {
         setSyllabusText(reconstructed)
       }
       setReport(st.lastReport)
+      setPrereqMap({})
     } catch {
       // ignore if course not yet created
     }
@@ -44,13 +55,14 @@ export function SyllabusView({ bvid, courseTitle }: SyllabusViewProps) {
   const handleSaveAndAlign = async () => {
     if (!syllabusText.trim()) return
     setBusy(true)
-    setStatusNote('正在保存考纲并检索对齐课程片段...')
+    setStatusNote('正在保存考纲并并发检索对齐课程（概念段 + 例题段）...')
     try {
       await api.clearSyllabus(bvid)
       const saved = await api.importSyllabusText(bvid, courseTitle, syllabusText)
       setSavedItemCount(saved.length)
       const res = await api.alignSyllabus(bvid)
       setReport(res)
+      setPrereqMap({})
       setStatusNote('')
     } catch (err) {
       setStatusNote(err instanceof Error ? err.message : '对齐失败，请确认当前课程已完成字幕导入')
@@ -62,13 +74,14 @@ export function SyllabusView({ bvid, courseTitle }: SyllabusViewProps) {
   const handleUploadPdf = async (file: File | null) => {
     if (!file) return
     setBusy(true)
-    setStatusNote(`正在解析 ${file.name} 并执行考点对齐...`)
+    setStatusNote(`正在解析 ${file.name} 并并发执行考点对齐...`)
     try {
       await api.clearSyllabus(bvid)
       const items = await api.importSyllabusPdf(bvid, courseTitle, file)
       setSavedItemCount(items.length)
       const res = await api.alignSyllabus(bvid)
       setReport(res)
+      setPrereqMap({})
       setStatusNote(`已从 ${file.name} 解析 ${items.length} 条考点并完成对齐`)
       await loadState()
     } catch (err) {
@@ -84,9 +97,32 @@ export function SyllabusView({ bvid, courseTitle }: SyllabusViewProps) {
       await api.clearSyllabus(bvid)
       setReport(null)
       setSavedItemCount(0)
+      setPrereqMap({})
       setStatusNote('已清空旧考纲')
     } finally {
       setBusy(false)
+    }
+  }
+
+  const handleTracePrereq = async (topicItem: AlignedTopicView) => {
+    const primaryEv = topicItem.matchedSegments?.[0]?.evidence ?? topicItem.matchedEvidence
+    if (!primaryEv) return
+    if (prereqMap[topicItem.syllabusItemId]) {
+      setPrereqMap((prev) => {
+        const next = { ...prev }
+        delete next[topicItem.syllabusItemId]
+        return next
+      })
+      return
+    }
+    setPrereqLoadingId(topicItem.syllabusItemId)
+    try {
+      const res = await api.tracePrerequisites(bvid, primaryEv.chunkId)
+      setPrereqMap((prev) => ({ ...prev, [topicItem.syllabusItemId]: res }))
+    } catch {
+      // ignore error quietly
+    } finally {
+      setPrereqLoadingId(null)
     }
   }
 
@@ -95,9 +131,22 @@ export function SyllabusView({ bvid, courseTitle }: SyllabusViewProps) {
   )
 
   const totalSec = report?.courseTotalDurationSec ?? 0
-  const timelineSegments = (report?.items ?? []).filter(
-    (it) => it.matchedEvidence && (it.verdict === 'must_watch' || it.verdict === 'optional'),
-  )
+  const timelineBlocks = (report?.items ?? []).flatMap((it) => {
+    if (it.verdict !== 'must_watch' && it.verdict !== 'optional') return []
+    const segs = it.matchedSegments && it.matchedSegments.length > 0
+      ? it.matchedSegments
+      : it.matchedEvidence
+        ? [{ role: 'concept' as const, evidence: it.matchedEvidence }]
+        : []
+    return segs.map((s) => ({
+      key: `${it.syllabusItemId}-${s.evidence.chunkId}`,
+      syllabusItemId: it.syllabusItemId,
+      topic: it.topic,
+      verdict: it.verdict,
+      role: s.role,
+      ev: s.evidence,
+    }))
+  })
 
   return (
     <div className="flex h-full flex-col lg:flex-row">
@@ -148,14 +197,14 @@ export function SyllabusView({ bvid, courseTitle }: SyllabusViewProps) {
             className="mt-3.5 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-md bg-[#1E40AF] px-4 py-2.5 text-[13px] font-medium text-white hover:bg-[#1E3A8A] disabled:opacity-60"
           >
             {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {busy ? '正在对齐课程片段...' : '保存并对齐课程'}
+            {busy ? '正在并发对齐课程...' : '保存并对齐课程'}
           </button>
 
           {statusNote && <p className="mt-2.5 text-[12px] leading-relaxed text-[#1E40AF]">{statusNote}</p>}
         </div>
       </section>
 
-      {/* Right Pane: Timeline Scrubber & Aligned Exam Map (Fills remaining width) */}
+      {/* Right Pane: Timeline Scrubber & Aligned Exam Map */}
       <section className="min-w-0 flex-1 overflow-y-auto bg-white px-8 py-6">
         {report ? (
           <div className="max-w-4xl">
@@ -187,31 +236,32 @@ export function SyllabusView({ bvid, courseTitle }: SyllabusViewProps) {
             {/* Interactive Video Timeline Scrubber */}
             <div className="mt-5">
               <div className="mb-1.5 flex items-center justify-between text-[12px] text-[#6B7280]">
-                <span>课程时间轴（高光区间为考纲命中片段，点击直达对应秒数）</span>
+                <span>课程时间轴（高光区间为考纲命中的概念 / 例题片段，点击直达对应秒数）</span>
                 <span className="tabular font-mono">00:00 — {formatClock(totalSec)}</span>
               </div>
               <div className="relative h-9 w-full overflow-hidden rounded border border-[#E5E7EB] bg-[#F7F8FA]">
                 {totalSec > 0 &&
-                  timelineSegments.map((seg) => {
-                    const ev = seg.matchedEvidence!
-                    const leftPct = Math.min(96, Math.max(0, (ev.startSec / totalSec) * 100))
-                    const widthPct = Math.max(2.5, ((ev.endSec - ev.startSec) / totalSec) * 100)
+                  timelineBlocks.map((seg) => {
+                    const leftPct = Math.min(96, Math.max(0, (seg.ev.startSec / totalSec) * 100))
+                    const widthPct = Math.max(2.5, ((seg.ev.endSec - seg.ev.startSec) / totalSec) * 100)
                     const isHovered = hoveredId === seg.syllabusItemId
                     return (
                       <a
-                        key={seg.syllabusItemId}
-                        href={ev.jumpUrl}
+                        key={seg.key}
+                        href={seg.ev.jumpUrl}
                         target="_blank"
                         rel="noreferrer"
                         onMouseEnter={() => setHoveredId(seg.syllabusItemId)}
                         onMouseLeave={() => setHoveredId(null)}
-                        title={`${seg.topic} (P${ev.partIndex} ${formatClock(ev.startSec)}-${formatClock(ev.endSec)})`}
+                        title={`${seg.topic} [${seg.role === 'example' ? '例题' : '概念'}] (P${seg.ev.partIndex} ${formatClock(seg.ev.startSec)}-${formatClock(seg.ev.endSec)})`}
                         style={{ left: `${leftPct}%`, width: `${Math.min(100 - leftPct, widthPct)}%` }}
                         className={`absolute top-0 bottom-0 block border-x transition-colors ${
                           seg.verdict === 'must_watch'
                             ? isHovered
                               ? 'border-[#1E40AF] bg-[#FDE047]'
-                              : 'border-[#1E40AF]/60 bg-[#FEF08A]'
+                              : seg.role === 'example'
+                                ? 'border-[#1E40AF] bg-[#DBEAFE]'
+                                : 'border-[#1E40AF]/60 bg-[#FEF08A]'
                             : 'border-[#9CA3AF] bg-[#E5E7EB]'
                         }`}
                       />
@@ -249,47 +299,138 @@ export function SyllabusView({ bvid, courseTitle }: SyllabusViewProps) {
             <div className="divide-y divide-[#E5E7EB]">
               {filteredItems.map((it) => {
                 const isHovered = hoveredId === it.syllabusItemId
+                const segments =
+                  it.matchedSegments && it.matchedSegments.length > 0
+                    ? it.matchedSegments
+                    : it.matchedEvidence
+                      ? [{ role: 'concept' as const, evidence: it.matchedEvidence }]
+                      : []
+                const prereqRes = prereqMap[it.syllabusItemId]
+                const isTracing = prereqLoadingId === it.syllabusItemId
+
                 return (
                   <div
                     key={it.syllabusItemId}
                     onMouseEnter={() => setHoveredId(it.syllabusItemId)}
                     onMouseLeave={() => setHoveredId(null)}
-                    className={`flex flex-wrap items-start justify-between gap-4 py-4 transition-colors ${
-                      isHovered ? '-mx-3 rounded bg-[#F9FAFB] px-3' : ''
-                    }`}
+                    className={`py-4 transition-colors ${isHovered ? '-mx-3 rounded bg-[#F9FAFB] px-3' : ''}`}
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-                            it.verdict === 'must_watch'
-                              ? 'bg-[#15803D]'
-                              : it.verdict === 'optional'
-                                ? 'bg-[#D97706]'
-                                : 'bg-[#D1D5DB]'
-                          }`}
-                        />
-                        <span className="text-[14px] font-medium text-[#111827]">{it.topic}</span>
-                        {it.pageRef && <span className="text-[12px] text-[#9CA3AF]">{it.pageRef}</span>}
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+                              it.verdict === 'must_watch'
+                                ? 'bg-[#15803D]'
+                                : it.verdict === 'optional'
+                                  ? 'bg-[#D97706]'
+                                  : 'bg-[#D1D5DB]'
+                            }`}
+                          />
+                          <span className="text-[14px] font-medium text-[#111827]">{it.topic}</span>
+                          {it.pageRef && <span className="text-[12px] text-[#9CA3AF]">{it.pageRef}</span>}
+                        </div>
+                        <p className="mt-1 pl-4.5 text-[13px] text-[#4B5563]">{it.reason}</p>
                       </div>
-                      <p className="mt-1 pl-4.5 text-[13px] text-[#4B5563]">{it.reason}</p>
+
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        {segments.length > 0 ? (
+                          <>
+                            {segments.map((seg) => (
+                              <a
+                                key={`${it.syllabusItemId}-${seg.evidence.chunkId}`}
+                                href={seg.evidence.jumpUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                title={seg.evidence.childText}
+                                className={`tabular inline-flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[12px] font-medium transition-colors ${
+                                  seg.role === 'example'
+                                    ? 'border-[#BFDBFE] bg-[#EFF6FF] text-[#1E40AF] hover:border-[#1E40AF]'
+                                    : 'border-[#D1D5DB] bg-white text-[#1E40AF] hover:border-[#1E40AF] hover:bg-[#EFF6FF]'
+                                }`}
+                              >
+                                <Play className="h-3 w-3 fill-current" />
+                                <span className="font-sans text-[11px]">
+                                  {seg.role === 'example' ? '例题' : '概念'}
+                                </span>
+                                <span>
+                                  P{seg.evidence.partIndex} {formatClock(seg.evidence.startSec)}
+                                </span>
+                              </a>
+                            ))}
+                            <button
+                              type="button"
+                              disabled={isTracing}
+                              onClick={() => handleTracePrereq(it)}
+                              title="看不懂这段？分析当前片段字幕原文并追溯前序分 P 定义"
+                              className={`inline-flex cursor-pointer items-center gap-1 rounded border px-2 py-1 text-[11.5px] transition-colors ${
+                                prereqRes
+                                  ? 'border-[#1E40AF] bg-[#EFF6FF] text-[#1E40AF]'
+                                  : 'border-[#E5E7EB] bg-white text-[#6B7280] hover:border-[#9CA3AF] hover:text-[#111827]'
+                              }`}
+                            >
+                              {isTracing ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <GitBranch className="h-3 w-3" />
+                              )}
+                              {prereqRes ? '收起前置' : '查前置'}
+                            </button>
+                          </>
+                        ) : (
+                          <span className="text-[12px] text-[#9CA3AF]">本课未讲解</span>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="shrink-0">
-                      {it.matchedEvidence ? (
-                        <a
-                          href={it.matchedEvidence.jumpUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="tabular inline-flex items-center gap-1.5 rounded border border-[#D1D5DB] bg-white px-2.5 py-1 font-mono text-[12px] font-medium text-[#1E40AF] hover:border-[#1E40AF] hover:bg-[#EFF6FF]"
-                        >
-                          <Play className="h-3 w-3 fill-current" />
-                          P{it.matchedEvidence.partIndex} {formatClock(it.matchedEvidence.startSec)}
-                        </a>
-                      ) : (
-                        <span className="text-[12px] text-[#9CA3AF]">本课未讲解</span>
-                      )}
-                    </div>
+                    {/* On-demand Prerequisite Trace Drawer */}
+                    {prereqRes && (
+                      <div className="mt-3 ml-4.5 rounded-md border border-[#E5E7EB] bg-[#F7F8FA] px-3.5 py-3">
+                        <div className="text-[11.5px] font-medium text-[#4B5563]">
+                          前置概念追溯（基于 P{prereqRes.currentPartIndex} 字幕原文 · 仅查前序分 P）
+                        </div>
+                        {prereqRes.prerequisites.length === 0 ? (
+                          <p className="mt-1 text-[12.5px] text-[#6B7280]">
+                            当前片段内容相对自洽，未检测到明显缺失的前置术语。
+                          </p>
+                        ) : (
+                          <div className="mt-2 space-y-2">
+                            {prereqRes.prerequisites.map((p) => (
+                              <div
+                                key={p.term}
+                                className="flex flex-wrap items-start justify-between gap-2 border-t border-[#E5E7EB] pt-2 first:border-t-0 first:pt-0"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-[12.5px] font-semibold text-[#111827]">{p.term}</span>
+                                    <span className="rounded bg-white px-1.5 py-0.5 text-[10.5px] text-[#6B7280] ring-1 ring-[#E5E7EB]">
+                                      {p.sourceType === 'in_course' ? '课内前序铺垫' : '课外先修速补'}
+                                    </span>
+                                  </div>
+                                  <p className="mt-0.5 text-[12px] leading-relaxed text-[#4B5563]">{p.explanation}</p>
+                                </div>
+                                {p.evidence ? (
+                                  <a
+                                    href={p.evidence.jumpUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="tabular inline-flex shrink-0 items-center gap-1 rounded bg-[#FEF08A]/80 px-2 py-0.5 font-mono text-[11.5px] font-medium text-[#111827] hover:bg-[#FEF08A]"
+                                  >
+                                    <Play className="h-3 w-3 fill-[#1E40AF] text-[#1E40AF]" />
+                                    补 P{p.evidence.partIndex} {formatClock(p.evidence.startSec)}
+                                  </a>
+                                ) : (
+                                  <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-[#9CA3AF]">
+                                    <BookOpen className="h-3 w-3" />
+                                    文字速补
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )
               })}
